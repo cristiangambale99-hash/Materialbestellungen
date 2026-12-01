@@ -774,6 +774,7 @@ const S = {
   anleitung: false, anlAbt: "UH",
   adminRolle: "lager", lagerTab: "bestellungen", lagerAbt: "UH", adminNurHl: false,
   adminManuell: {}, adminManuellFehler: {}, manuell: [], adminLoeschen: null,
+  adminPosOffen: {},   // je Bestellung: Positionsliste aufgeklappt?
   aus: { von: "", bis: "", suche: "", status: "", kat: "" }, ausListe: [], ausAbt: "UH",
   rechnungen: [], rechnung: null, buchTab: "pruefen", buchFehler: "", buchLaden: false,
   inventarForm: false, inventar: [], invTab: "inventar", lagerBestellt: false, invAbt: "", invSuche: "", invNurWenig: false,
@@ -2540,6 +2541,17 @@ function loeschFrage(b) {
   </div>`;
 }
 
+// Die Unterhaltsreinigung passt ihre Objektbestellungen oben in der
+// Freigabekarte an, darum bleibt die Liste unten dort eine reine Uebersicht.
+// Ueberall sonst - Spezialreinigung, Springer, Putzfrauenservice - geschieht
+// das Anpassen in der Positionsliste, solange die Bestellung noch offen oder
+// in Arbeit ist. Ist sie abgeschlossen, stehen die Mengen fest, damit
+// Auswertung und Verrechnung nicht nachtraeglich wandern.
+const freigabeBearbeitet = (b) => b.abteilung === "UH" && !b.fahrzeug
+  && !b.hauptlager && b.webstar_status !== "gesendet";
+const mengenAnpassbar = (b) => !freigabeBearbeitet(b)
+  && (b.status === "offen" || b.status === "in_bearbeitung");
+
 function adminKarte(b) {
   const ziel = b.fahrzeug || (b.kunden.length ? b.kunden.map(k=>k.kundenname).join(", ") : b.lieferadresse || "—");
   const bk = b.beekeeper_status
@@ -2562,8 +2574,20 @@ function adminKarte(b) {
     ${loeschFrage(b)}
     <div${S.adminLoeschen === b.id ? ' class="verblasst"' : ""}>${adminAktion(b)}</div>
     ${fotoWand(b)}
-    <details><summary>${b.positionen.length} ${t("artikel")}</summary>
-      <table>${b.positionen.map(p=>`<tr><td class="code">${esc(nrZeig(p.code) || "—")}</td><td>${esc(artAnzeige(p))}</td><td class="re">× ${p.menge}</td></tr>`).join("")}</table>
+    <details${S.adminPosOffen[b.id] ? " open" : ""}>
+      <summary data-apos="${b.id}">${b.positionen.length} ${t("artikel")}</summary>
+      ${mengenAnpassbar(b)
+        ? `<table class="uhpos">${b.positionen.map((p,i)=>`<tr${p.freitext?' class="notiz"':""}>
+            <td class="code">${esc(nrZeig(p.code) || "—")}</td>
+            <td>${esc(artAnzeige(p))}${p.freitext?`<span class="kenn warn">Notiz</span>`:""}</td>
+            <td class="re" style="width:92px">
+              <input type="number" min="0" value="${p.menge}" data-amenge="${b.id}:${i}"></td>
+            <td class="re" style="width:34px"><button class="weg" data-aweg="${b.id}:${i}"
+              title="${p.freitext?"Notiz entfernen":"Position entfernen"}"
+              aria-label="${p.freitext?"Notiz entfernen":"Position entfernen"}">×</button></td></tr>`).join("")}</table>
+          <p class="klein">Menge anpassen oder auf 0 setzen, um die Position zu entfernen.
+            Jede Änderung wird sofort gespeichert.</p>`
+        : `<table>${b.positionen.map(p=>`<tr><td class="code">${esc(nrZeig(p.code) || "—")}</td><td>${esc(artAnzeige(p))}</td><td class="re">× ${p.menge}</td></tr>`).join("")}</table>`}
     </details></div>`;
 }
 
@@ -3441,8 +3465,23 @@ function bindAdmin() {
   if (S.adminRolle === "inventar") return bindInventar();
   if (S.adminRolle === "buchhaltung") return bindBuch();
   if (S.adminRolle === "uh") return bindUhAdmin();
+  // Die Positionsliste wird ueber den Zustand auf- und zugeklappt, damit sie
+  // beim Speichern einer Menge offen bleibt und der Platz nicht verloren geht.
+  document.querySelectorAll("[data-apos]").forEach(s => {
+    s.onclick = (e) => {
+      e.preventDefault();
+      const id = s.dataset.apos;
+      S.adminPosOffen = { ...S.adminPosOffen, [id]: !S.adminPosOffen[id] };
+      render();
+    };
+  });
+  // Die Zeilennummer im Feld gilt nur fuer die gerade gezeichnete Liste. Nach
+  // dem Speichern wird neu gezeichnet; ein Ereignis, das danach noch von einem
+  // alten Feld eintrifft, zaehlt nicht mehr: sonst verschwindet eine Position
+  // zu viel.
   document.querySelectorAll("[data-amenge]").forEach(inp => {
     inp.onchange = () => {
+      if (!inp.isConnected) return;
       const [id, i] = inp.dataset.amenge.split(":");
       const b = S.adminDaten.find(x => String(x.id) === id);
       if (!b) return;
@@ -3453,6 +3492,7 @@ function bindAdmin() {
   });
   document.querySelectorAll("[data-aweg]").forEach(knopf => {
     knopf.onclick = () => {
+      if (!knopf.isConnected) return;
       const [id, i] = knopf.dataset.aweg.split(":");
       const b = S.adminDaten.find(x => String(x.id) === id);
       if (!b) return;
