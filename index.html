@@ -2884,13 +2884,19 @@ function bindKunde() {
       timer = setTimeout(async () => {
         try {
           const r = await DB.objekteSuche(S.abteilung, q);
+          // Im Knopf steht nur die Objektnummer, der Datensatz selbst bleibt
+          // hier liegen. Frueher stand er als JSON im Attribut; ein Hochkomma
+          // im Kundennamen - "Archetti Vini d'Italia AG" - hat das Attribut
+          // vorzeitig beendet, worauf sich der Treffer nicht mehr auswaehlen
+          // liess.
           box.innerHTML = r.length
-            ? r.map(k=>`<button class="eintrag" data-k='${esc(JSON.stringify(k))}'>
+            ? r.map(k=>`<button class="eintrag" data-k="${esc(k.objektnummer)}">
                 <span class="flex1"><b>${esc(k.kundenname)}</b><span class="klein">${t("objektNr")} ${esc(k.objektnummer)}</span></span></button>`).join("")
             : `<p class="hinweis">${t("keineTreffer")}</p>`;
           box.querySelectorAll("[data-k]").forEach(b => b.onclick = () => {
-            const k = JSON.parse(b.dataset.k);
-            k.positionen = [];
+            const treffer = r.find(x => String(x.objektnummer) === b.dataset.k);
+            if (!treffer) return;
+            const k = { ...treffer, positionen: [] };
             if (mehrereKunden()) S.aktKunde = k; else S.kunden = [k];
             render();
           });
