@@ -395,7 +395,7 @@ const DB = {
   artikel: (abteilung) =>
     tabelle(`artikel?abteilung=eq.${abteilung}&aktiv=is.true&select=code,kategorie,name_de,name_es,name_pt,name_it,selbst_waehlbar&order=kategorie,name_de`),
   objekteSuche: (abteilung, q) =>
-    tabelle(`kunden_objekte?abteilungen=cs.{${abteilung}}&aktiv=is.true&or=(kundenname.ilike.*${encodeURIComponent(q)}*,objektnummer.ilike.${encodeURIComponent(q)}*)&select=objektnummer,kundenname,adresse,hauptlager&limit=60`),
+    tabelle(`kunden_objekte?abteilungen=cs.{${abteilung}}&aktiv=is.true&or=(kundenname.ilike.*${encodeURIComponent(q)}*,objektnummer.ilike.${encodeURIComponent(q)}*)&select=objektnummer,kundenname,adresse,hauptlager,artikel_aus&limit=60`),
   // Der Fuhrpark wird in der Fahrzeug-App gepflegt, nicht hier. Vor dem
   // Anzeigen gleicht die Datenbank die Liste dort ab; neu erfasste Fahrzeuge
   // kommen dazu, abgemeldete verschwinden. Klappt der Abgleich nicht,
@@ -411,11 +411,11 @@ const DB = {
   // Kennzeichen Hauptlager und allfaellige Fotos erhalten bleiben und damit
   // der UH-Code funktioniert.
   adminListe: async (code) => {
-    const z = await rpc("admin_zugang_v5", { code });
+    const z = await rpc("admin_zugang_v6", { code });
     const zz = Array.isArray(z) ? z[0] : z;
     return (zz && zz.bestellungen) || [];
   },
-  adminZugang: (code) => rpc("admin_zugang_v5", { code }),
+  adminZugang: (code) => rpc("admin_zugang_v6", { code }),
   hauptlagerSetzen: (code, nr, wert) =>
     rpc("objekt_hauptlager_setzen", { code, p_objektnummer: nr, p_wert: wert }),
   gruppenchatSetzen: (code, nr, wert) =>
@@ -433,6 +433,8 @@ const DB = {
     rpc("rechnung_ablegen", { code, p_rechnung: rechnung, p_eintraege: eintraege }),
   selbstbesorgungSetzen: (code, nr, codes) =>
     rpc("selbstbesorgung_setzen", { code, objektnummer: nr, artikel: codes }),
+  artikelAusSetzen: (code, nr, codes) =>
+    rpc("artikel_aus_setzen", { code, objektnummer: nr, artikel: codes }),
   verrechnungErledigt: (code, id) => rpc("verrechnung_erledigt", { code, pos_id: id }),
   statusSetzen: (code, id, status) =>
     rpc("bestellung_status_setzen", { code, best_id: id, neuer_status: status }),
@@ -1287,6 +1289,20 @@ function sortiment(liste) {
     || String(a.name_de || "").localeCompare(String(b.name_de || ""), "de"));
 }
 
+// Nicht jedes Objekt nimmt jeden Artikel: Wo ein anderer Spender haengt,
+// passt die uebliche Falzung nicht. Solche Artikel stehen am Objekt unter
+// artikel_aus und erscheinen dort gar nicht erst im Sortiment, damit niemand
+// aus Gewohnheit das Falsche bestellt. Fahrzeugbestellungen haben kein
+// Objekt und sehen darum immer das ganze Sortiment.
+const objektSperre = () => {
+  const k = mehrereKunden() ? S.aktKunde : S.kunden[0];
+  return (k && Array.isArray(k.artikel_aus)) ? k.artikel_aus : [];
+};
+const sortimentOffen = () => {
+  const aus = objektSperre();
+  return aus.length ? (S.artikel || []).filter(a => !aus.includes(a.code)) : (S.artikel || []);
+};
+
 async function ladeStamm() {
   S.laden = true; render();
   try {
@@ -1464,11 +1480,12 @@ function fahrzeugView() {
 
 // Material
 function materialView(ziel, block) {
-  const kats = [...new Set(S.artikel.map(a=>a.kategorie))].sort();
+  const frei = sortimentOffen();
+  const kats = [...new Set(frei.map(a=>a.kategorie))].sort();
   const pref = block ? `b${S.kunden.length}` : "p";
   let h = "";
   for (const kat of kats) {
-    const opts = S.artikel.filter(a=>a.kategorie===kat);
+    const opts = frei.filter(a=>a.kategorie===kat);
     h += `<div class="kat"><div class="kat-kopf"><span class="katnr">${kat}</span>
       <div><b>${katName(kat)}</b><span class="klein">${opts.length} ${t("artikel")}</span></div></div>`;
     ziel.filter(p=>p.kategorie===kat).forEach((p,i)=>{
@@ -2212,6 +2229,10 @@ function uhVerrechnungView() {
 const selbstWaehlbar = () => (S.artikel || [])
   .filter(a => a.kategorie === "500" && a.selbst_waehlbar !== false);
 
+// Artikel, die an einem Objekt gesperrt sind. Aeltere Objekte kennen das Feld
+// noch nicht, darum die leere Liste als Rueckfall.
+const gesperrteListe = (o) => (o && Array.isArray(o.artikel_aus)) ? o.artikel_aus : [];
+
 function uhObjekteView() {
   const q = S.uhSuche.trim().toLowerCase();
   // Alle Kunden stehen da; das Suchfeld filtert nur.
@@ -2222,7 +2243,9 @@ function uhObjekteView() {
   const o = S.uhObjekte.find(x => x.objektnummer === S.uhObjekt);
   return `<div class="karte">
     <b>Objekt wählen</b>
-    <p class="klein">Pro Objekt festlegen, welches Verbrauchsmaterial der Kunde selbst besorgt, und ob die Lieferung über unser Hauptlager läuft statt über Webstar.</p>
+    <p class="klein">Pro Objekt festlegen, welches Verbrauchsmaterial der Kunde selbst besorgt,
+      welche Artikel hier gar nicht bestellbar sind, und ob die Lieferung über unser Hauptlager
+      läuft statt über Webstar.</p>
     <div class="suchfeld"><input id="uhSuche" value="${esc(S.uhSuche)}" placeholder="Objektnummer oder Name filtern" autocomplete="off"></div>
     <p class="klein">${alle.length} von ${S.uhObjekte.length} Kunden${tr.length < alle.length ? ` · erste ${tr.length} angezeigt` : ""}</p>
     ${tr.length ? `<div class="treffer kundenliste">${tr.map(x=>`<button class="eintrag" data-uhobj="${esc(x.objektnummer)}">
@@ -2268,6 +2291,35 @@ function uhObjekteView() {
       <td class="code">${esc(nrZeig(a.code))}</td><td>${esc(artName(a))}</td>
       <td class="re klein">${esc(katName(a.kategorie))}</td></tr>`).join("")}</tbody></table>
     <button class="btn voll" id="sbSpeichern">Speichern</button>
+
+    <div class="zeile" style="margin-top:18px">
+      <p class="klein fett">An diesem Objekt gesperrt</p>
+      ${gesperrteListe(o).length
+        ? `<span class="kenn warn">${gesperrteListe(o).length} gesperrt</span>` : ""}
+    </div>
+    <p class="klein">Ein gesperrter Artikel steht im Bestellformular dieses Objekts nicht zur
+      Auswahl. Das ist der Weg, wenn hier ein anderer Spender hängt und eine andere Falzung
+      gebraucht wird: den bisherigen Artikel sperren, der passende bleibt im Sortiment.
+      Die Sperre gilt nur für dieses Objekt und wird sofort gespeichert.</p>
+    <div class="ergaenzen">
+      <select id="aaWahl"><option value="">Artikel sperren…</option>
+        ${KAT_GRUPPEN.map(kgr => {
+          const l = (S.artikel || []).filter(a => a.kategorie === kgr
+            && !gesperrteListe(o).includes(a.code));
+          return l.length ? `<optgroup label="${esc(katName(kgr))}">${l.map(a =>
+            `<option value="${esc(a.code)}">${esc(nrZeig(a.code))} · ${esc(artName(a))}</option>`
+          ).join("")}</optgroup>` : "";
+        }).join("")}
+      </select>
+      <button class="btn sek" id="aaPlus">Sperren</button>
+    </div>
+    ${gesperrteListe(o).length ? `<table class="uhtab"><tbody>${gesperrteListe(o).map(c => {
+      const a = (S.artikel || []).find(x => x.code === c);
+      return `<tr><td class="code">${esc(nrZeig(c))}</td><td>${esc(a ? artName(a) : c)}</td>
+        <td class="re" style="width:34px"><button class="weg" data-aafrei="${esc(c)}"
+          title="Sperre aufheben" aria-label="Sperre aufheben">×</button></td></tr>`;
+    }).join("")}</tbody></table>`
+      : `<p class="klein">Keine Sperre – das ganze Sortiment ist hier bestellbar.</p>`}
   </div>` : ""}`;
 }
 
@@ -2796,6 +2848,28 @@ function bindUhAdmin() {
     render();
   };
 
+  // Sperrliste des Objekts: sperren und wieder freigeben, jeweils sofort.
+  const aaSetzen = async (codes) => {
+    try {
+      await DB.artikelAusSetzen(S.adminCode, S.uhObjekt, codes);
+      const o = S.uhObjekte.find(x => x.objektnummer === S.uhObjekt);
+      if (o) o.artikel_aus = codes;
+    } catch { S.fehler = t("adminFehler"); }
+    render();
+  };
+  if (el("aaPlus")) el("aaPlus").onclick = () => {
+    const wahl = el("aaWahl");
+    const o = S.uhObjekte.find(x => x.objektnummer === S.uhObjekt);
+    if (!wahl || !wahl.value || !o) return;
+    if (gesperrteListe(o).includes(wahl.value)) return;
+    aaSetzen(gesperrteListe(o).concat(wahl.value));
+  };
+  document.querySelectorAll("[data-aafrei]").forEach(b => b.onclick = () => {
+    const o = S.uhObjekte.find(x => x.objektnummer === S.uhObjekt);
+    if (!o) return;
+    aaSetzen(gesperrteListe(o).filter(c => c !== b.dataset.aafrei));
+  });
+
   if (el("chatSpeichern")) el("chatSpeichern").onclick = async () => {
     const feld = el("chatId");
     if (!feld) return;
@@ -2961,7 +3035,7 @@ function bindMaterial() {
     // Beim Antippen erscheint sofort die ganze Kategorie; Tippen grenzt nur ein.
     const zeige = () => {
       const q = inp.value.toLowerCase().trim();
-      const treffer = S.artikel.filter(a => a.kategorie === inp.dataset.kat &&
+      const treffer = sortimentOffen().filter(a => a.kategorie === inp.dataset.kat &&
         (!q || artName(a).toLowerCase().includes(q) || a.code.toLowerCase().includes(q)));
       box.innerHTML = treffer.length ? treffer.map(a => {
         const img = bild(a.code, false);
@@ -2970,7 +3044,8 @@ function bindMaterial() {
           <span class="code">${esc(nrZeig(a.code))}</span><span>${esc(artName(a))}</span></button>`;
       }).join("") : `<p class="hinweis klein">${t(freitextErlaubt() ? "artikelKeine" : "artikelKeineKurz")}</p>`;
       box.querySelectorAll("[data-code]").forEach(b => b.onclick = () => {
-        const a = S.artikel.find(x=>x.code===b.dataset.code);
+        const a = sortimentOffen().find(x=>x.code===b.dataset.code);
+        if (!a) return;
         zielListe(inp.dataset.add).push({ code:a.code, name:a.name_de, anzeige:artName(a),
           kategorie:a.kategorie, menge:1, freitext:false });
         render();
