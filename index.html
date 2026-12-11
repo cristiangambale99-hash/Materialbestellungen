@@ -153,6 +153,7 @@ label{display:block;font-size:12px;font-weight:bold;color:var(--grau);margin:12p
 .rkopf b{font-size:16px;margin-right:5px}
 .uhtab tr.rfehlt td{background:#FCF1F1}
 .uhtab .hinw{display:block;margin-top:3px}
+.uhtab .minus{color:#8E2B2B}
 .uhtab tr.rok td{color:var(--grau)}
 textarea{width:100%;font:inherit;padding:9px 11px;border:1px solid var(--linie);
   border-radius:9px;background:#fff;resize:vertical}
@@ -425,10 +426,11 @@ const DB = {
   bilderSetzen: (id, pnr, bilder) =>
     rpc("bestellung_bilder_setzen", { best_id: id, personalnummer: pnr, bilder }),
   buchZugang: (code) => rpc("buchhaltung_zugang", { code }),
-  lagerZugang: (code) => rpc("lager_zugang", { code }),
-  inventarSetzen: (code, art, abt, bestand, minimum) =>
-    rpc("inventar_setzen", { code, p_code: art, p_abteilung: abt,
-                             p_bestand: bestand, p_minimum: minimum }),
+  lagerZugang: (code) => rpc("lager_zugang_v2", { code }),
+  inventarSetzen: (code, art, abt, bestand, minimum, zaehlung) =>
+    rpc("inventar_setzen_v2", { code, p_code: art, p_abteilung: abt,
+                                p_bestand: bestand, p_minimum: minimum,
+                                p_zaehlung: zaehlung !== false }),
   rechnungAblegen: (code, rechnung, eintraege) =>
     rpc("rechnung_ablegen", { code, p_rechnung: rechnung, p_eintraege: eintraege }),
   selbstbesorgungSetzen: (code, nr, codes) =>
@@ -1856,15 +1858,24 @@ function buchListeView() {
 const INV_ABT = [["", "Alle"], ["UH", "Unterhalt"], ["PFS", "Putzfrauenservice"],
                  ["SPEZ", "Spezial"], ["BEKL", "Bekleidung"]];
 
+// Der gezaehlte Bestand ist der Stand vom Tag der Zaehlung. Was die
+// Mitarbeitenden seither bezogen haben, ist laengst weg, darum rechnet die
+// Liste das ab: aktuell an Lager = gezaehlt minus bezogen. Alle Entscheide -
+// Status, Nachbestellen, die Zahl im Kopf - haengen an diesem Wert, nie am
+// gezaehlten.
+const invBezogen = (a) => Math.max(0, Number(a.verbraucht) || 0);
+const invAktuell = (a) => a.bestand - invBezogen(a);
+
 const invStatus = (a) => {
+  const n = invAktuell(a);
   if (a.minimum <= 0) return ["grau", "kein Minimum"];
-  if (a.bestand <= 0) return ["rot", "leer"];
-  if (a.bestand <= a.minimum) return ["warn", "unter Minimum"];
-  if (a.bestand <= a.minimum * 1.25) return ["warn", "knapp"];
+  if (n <= 0) return ["rot", "leer"];
+  if (n <= a.minimum) return ["warn", "unter Minimum"];
+  if (n <= a.minimum * 1.25) return ["warn", "knapp"];
   return ["gruen", "genug"];
 };
 
-const invWenig = (a) => a.minimum > 0 && a.bestand <= a.minimum;
+const invWenig = (a) => a.minimum > 0 && invAktuell(a) <= a.minimum;
 
 function invGefiltert() {
   const q = (S.invSuche || "").trim().toLowerCase();
@@ -1877,7 +1888,7 @@ function invGefiltert() {
 function invAdminView() {
   const liste = invGefiltert();
   const wenig = (S.inventar || []).filter(invWenig).length;
-  const stueck = (S.inventar || []).reduce((n, a) => n + a.bestand, 0);
+  const stueck = (S.inventar || []).reduce((n, a) => n + Math.max(0, invAktuell(a)), 0);
   return `<div class="kopfzeile"><div><h1>Hauptlager</h1>
       <p class="klein">${S.invTab === "bestellen"
         ? "Material für eine Abteilung bestellen"
@@ -1921,17 +1932,25 @@ function invListeView(liste) {
     <p class="klein">${liste.length} von ${(S.inventar || []).length} Artikeln</p>
 
     <table class="uhtab">
-      <thead><tr><th>Artikel</th><th class="re">Bestand</th><th class="re">Minimum</th><th>Status</th></tr></thead>
+      <thead><tr><th>Artikel</th><th class="re">Gezählt</th><th class="re">Aktuell an Lager</th>
+        <th class="re">Minimum</th><th>Status</th></tr></thead>
       <tbody>${liste.map(a => {
         const [farbe, text] = invStatus(a);
         const schl = `${a.abteilung}:${a.code}`;
+        const weg = invBezogen(a);
+        const jetzt = invAktuell(a);
         return `<tr>
           <td><span class="code">${esc(nrZeig(a.code))}</span> ${esc(artName(a))}
             <span class="klein hinw">${esc(abtName(a.abteilung))} · ${esc(katName(a.kategorie))}</span></td>
           <td class="re"><span class="invzelle">
             <button class="link" data-invminus="${schl}">−</button>
             <input type="number" min="0" value="${a.bestand}" data-invbestand="${schl}">
-            <button class="link" data-invplus="${schl}">+</button></span></td>
+            <button class="link" data-invplus="${schl}">+</button></span>
+            <span class="klein hinw">${a.gezaehlt_am
+              ? "gezählt " + datumKurz(a.gezaehlt_am) : "noch nie gezählt"}</span></td>
+          <td class="re"><b${jetzt < 0 ? ' class="minus"' : ""}>${jetzt}</b>
+            <span class="klein hinw">${weg
+              ? "− " + weg + " bezogen" : "nichts bezogen"}</span></td>
           <td class="re"><input type="number" min="0" value="${a.minimum}" data-invmin="${schl}"></td>
           <td><span class="kenn ${farbe}">${text}</span></td></tr>`;
       }).join("")}</tbody></table>
@@ -1940,7 +1959,7 @@ function invListeView(liste) {
 
 function invNachView() {
   const liste = (S.inventar || []).filter(invWenig)
-    .sort((a, b) => (a.bestand - a.minimum) - (b.bestand - b.minimum));
+    .sort((a, b) => (invAktuell(a) - a.minimum) - (invAktuell(b) - b.minimum));
   if (!liste.length) return `<div class="karte mitte">
     <p class="klein">Nichts unter dem Mindestbestand.</p></div>`;
   return `<div class="karte">
@@ -1948,13 +1967,13 @@ function invNachView() {
     <p class="klein">Vorgeschlagen wird die Menge, die den doppelten Mindestbestand erreicht.
       Das Auslösen der Bestellung bei Webstar bauen wir im nächsten Schritt dazu.</p>
     <table class="uhtab">
-      <thead><tr><th>Artikel</th><th class="re">Bestand</th><th class="re">Minimum</th>
+      <thead><tr><th>Artikel</th><th class="re">An Lager</th><th class="re">Minimum</th>
         <th class="re">Vorschlag</th></tr></thead>
       <tbody>${liste.map(a => `<tr>
         <td><span class="code">${esc(nrZeig(a.code))}</span> ${esc(artName(a))}
           <span class="klein hinw">${esc(abtName(a.abteilung))}</span></td>
-        <td class="re">${a.bestand}</td><td class="re">${a.minimum}</td>
-        <td class="re"><b>${Math.max(1, a.minimum * 2 - a.bestand)}</b></td></tr>`).join("")}</tbody></table>
+        <td class="re">${invAktuell(a)}</td><td class="re">${a.minimum}</td>
+        <td class="re"><b>${Math.max(1, a.minimum * 2 - invAktuell(a))}</b></td></tr>`).join("")}</tbody></table>
   </div>`;
 }
 
@@ -2001,26 +2020,31 @@ function bindInventar() {
     const [abt, code] = String(schl).split(":");
     return (S.inventar || []).find(a => a.abteilung === abt && a.code === code);
   };
-  const speichern = async (a) => {
-    try { await DB.inventarSetzen(S.adminCode, a.code, a.abteilung, a.bestand, a.minimum); }
-    catch { S.fehler = t("adminFehler"); }
+  // zaehlung = true heisst "neu gezaehlt": der Stichtag rueckt nach und der
+  // bisher gerechnete Bezug faellt weg. Beim Mindestbestand bleibt er stehen.
+  const speichern = async (a, zaehlung) => {
+    if (zaehlung) a.verbraucht = 0;
+    try {
+      await DB.inventarSetzen(S.adminCode, a.code, a.abteilung, a.bestand, a.minimum, zaehlung);
+      if (zaehlung) a.gezaehlt_am = new Date().toISOString();
+    } catch { S.fehler = t("adminFehler"); }
     render();
   };
   document.querySelectorAll("[data-invbestand]").forEach(inp => inp.onchange = () => {
     const a = finde(inp.dataset.invbestand); if (!a) return;
-    a.bestand = Math.max(0, parseInt(inp.value, 10) || 0); speichern(a);
+    a.bestand = Math.max(0, parseInt(inp.value, 10) || 0); speichern(a, true);
   });
   document.querySelectorAll("[data-invmin]").forEach(inp => inp.onchange = () => {
     const a = finde(inp.dataset.invmin); if (!a) return;
-    a.minimum = Math.max(0, parseInt(inp.value, 10) || 0); speichern(a);
+    a.minimum = Math.max(0, parseInt(inp.value, 10) || 0); speichern(a, false);
   });
   document.querySelectorAll("[data-invplus]").forEach(b => b.onclick = () => {
     const a = finde(b.dataset.invplus); if (!a) return;
-    a.bestand += 1; speichern(a);
+    a.bestand += 1; speichern(a, true);
   });
   document.querySelectorAll("[data-invminus]").forEach(b => b.onclick = () => {
     const a = finde(b.dataset.invminus); if (!a) return;
-    a.bestand = Math.max(0, a.bestand - 1); speichern(a);
+    a.bestand = Math.max(0, a.bestand - 1); speichern(a, true);
   });
 }
 
