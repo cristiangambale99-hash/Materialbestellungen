@@ -735,6 +735,10 @@ const ABTEILUNG_NAME = {
   UH:   { de: "Unterhaltsreinigung", es: "Limpieza de mantenimiento", pt: "Limpeza de manutenção", it: "Pulizia di manutenzione" },
   PFS:  { de: "Putzfrauenservice",   es: "Servicio doméstico",        pt: "Serviço de limpeza doméstica", it: "Servizio di pulizia domestica" },
   SPEZ: { de: "Spezialreinigung",    es: "Limpieza especializada",    pt: "Limpeza especializada", it: "Pulizia specializzata" },
+  // Bekleidung wird nicht bestellt, sondern nur im Inventar gezaehlt. Die
+  // Abteilung steht darum bei keiner Mitarbeiterin, womit sie im Bestellteil
+  // gar nicht auftaucht.
+  BEKL: { de: "Bekleidung",          es: "Ropa de trabajo",           pt: "Vestuário de trabalho", it: "Abbigliamento da lavoro" },
 };
 
 const KATEGORIE_NAME = {
@@ -1849,7 +1853,8 @@ function buchListeView() {
 // ---------------------------------------------------------------------------
 // Hauptlager: Inventar (erster Entwurf)
 // ---------------------------------------------------------------------------
-const INV_ABT = [["", "Alle"], ["UH", "Unterhalt"], ["PFS", "Putzfrauenservice"], ["SPEZ", "Spezial"]];
+const INV_ABT = [["", "Alle"], ["UH", "Unterhalt"], ["PFS", "Putzfrauenservice"],
+                 ["SPEZ", "Spezial"], ["BEKL", "Bekleidung"]];
 
 const invStatus = (a) => {
   if (a.minimum <= 0) return ["grau", "kein Minimum"];
