@@ -785,7 +785,7 @@ const S = {
   adminPosOffen: {},   // je Bestellung: Positionsliste aufgeklappt?
   aus: { von: "", bis: "", suche: "", status: "", kat: "" }, ausListe: [], ausAbt: "UH",
   rechnungen: [], rechnung: null, buchTab: "pruefen", buchFehler: "", buchLaden: false,
-  inventarForm: false, inventar: [], invTab: "inventar", lagerBestellt: false, invAbt: "", invSuche: "", invNurWenig: false,
+  inventarForm: false, inventar: [], invFehler: {}, invTab: "inventar", lagerBestellt: false, invAbt: "", invSuche: "", invNurWenig: false,
   uhTab: "bestellungen", uhOffen: null, uhObjekt: null, uhSuche: "",
   uhObjekte: [], uhVerrechnung: [], uhVerrErledigt: false,
   aktKunde: null,      // laufender Block (PFS)
@@ -1821,7 +1821,8 @@ function buchPruefView() {
               : `<span class="klein">—</span>`}</td>
           <td class="re">${z.menge}</td>
           <td class="re">${z.betrag ? z.betrag.toFixed(2) : ""}</td>
-          <td><span class="kenn ${farbe}">${text}</span></td></tr>`;
+          <td data-invstatus="${schl}"><span class="kenn ${farbe}">${text}</span>${S.invFehler[schl]
+            ? `<span class="kenn rot">nicht gespeichert</span>` : ""}</td></tr>`;
       }).join("")}</tbody></table>
 
     <div class="reihe" style="margin-top:12px">
@@ -1896,9 +1897,10 @@ function invAdminView() {
       ${S.invTab === "bestellen" ? "" : `<button class="btn sek" id="refresh">Aktualisieren</button>`}</div>
     <div class="kacheln">
       <div class="kachel"><b>${(S.inventar || []).length}</b><span>Artikel</span></div>
-      <div class="kachel"><b>${stueck}</b><span>Stück am Lager</span></div>
-      <div class="kachel"><b>${wenig}</b><span>nachbestellen</span></div>
+      <div class="kachel"><b id="invStueck">${stueck}</b><span>Stück am Lager</span></div>
+      <div class="kachel"><b id="invWenigZahl">${wenig}</b><span>nachbestellen</span></div>
     </div>
+    ${S.fehler ? `<p class="fehler">${esc(S.fehler)}</p>` : ""}
     <div class="tabs">
       <button class="${S.invTab === "inventar" ? "an" : ""}" data-invtab="inventar">Inventar</button>
       <button class="${S.invTab === "nach" ? "an" : ""}" data-invtab="nach">Nachbestellen</button>
@@ -1946,13 +1948,14 @@ function invListeView(liste) {
             <button class="link" data-invminus="${schl}">−</button>
             <input type="number" min="0" value="${a.bestand}" data-invbestand="${schl}">
             <button class="link" data-invplus="${schl}">+</button></span>
-            <span class="klein hinw">${a.gezaehlt_am
+            <span class="klein hinw" data-invdatum="${schl}">${a.gezaehlt_am
               ? "gezählt " + datumKurz(a.gezaehlt_am) : "noch nie gezählt"}</span></td>
-          <td class="re"><b${jetzt < 0 ? ' class="minus"' : ""}>${jetzt}</b>
+          <td class="re" data-invjetzt="${schl}"><b${jetzt < 0 ? ' class="minus"' : ""}>${jetzt}</b>
             <span class="klein hinw">${weg
               ? "− " + weg + " bezogen" : "nichts bezogen"}</span></td>
           <td class="re"><input type="number" min="0" value="${a.minimum}" data-invmin="${schl}"></td>
-          <td><span class="kenn ${farbe}">${text}</span></td></tr>`;
+          <td data-invstatus="${schl}"><span class="kenn ${farbe}">${text}</span>${S.invFehler[schl]
+            ? `<span class="kenn rot">nicht gespeichert</span>` : ""}</td></tr>`;
       }).join("")}</tbody></table>
   </div>`;
 }
@@ -2022,21 +2025,61 @@ function bindInventar() {
   };
   // zaehlung = true heisst "neu gezaehlt": der Stichtag rueckt nach und der
   // bisher gerechnete Bezug faellt weg. Beim Mindestbestand bleibt er stehen.
+  // Beim Zaehlen wandert die Hand von Feld zu Feld. Ein vollstaendiges
+  // Neuzeichnen nach jeder Zahl reisst den Cursor aus dem naechsten Feld,
+  // darum frischt eine geglueckte Speicherung nur die berechneten Stellen
+  // auf: Zaehldatum, aktueller Bestand, Status und die Zahlen im Kopf.
+  const zeileFrisch = (a) => {
+    const schl = `${a.abteilung}:${a.code}`;
+    const [farbe, text] = invStatus(a);
+    const jetzt = invAktuell(a), weg = invBezogen(a);
+    const d = document.querySelector(`[data-invdatum="${schl}"]`);
+    if (d) d.textContent = a.gezaehlt_am
+      ? "gezählt " + datumKurz(a.gezaehlt_am) : "noch nie gezählt";
+    const j = document.querySelector(`[data-invjetzt="${schl}"]`);
+    if (j) j.innerHTML = `<b${jetzt < 0 ? ' class="minus"' : ""}>${jetzt}</b>`
+      + `<span class="klein hinw">${weg ? "− " + weg + " bezogen" : "nichts bezogen"}</span>`;
+    const st = document.querySelector(`[data-invstatus="${schl}"]`);
+    if (st) st.innerHTML = `<span class="kenn ${farbe}">${text}</span>`;
+    const k1 = el("invStueck");
+    if (k1) k1.textContent = (S.inventar || []).reduce((n, x) => n + Math.max(0, invAktuell(x)), 0);
+    const k2 = el("invWenigZahl");
+    if (k2) k2.textContent = (S.inventar || []).filter(invWenig).length;
+  };
+  // Eine gescheiterte Speicherung darf nicht untergehen. Sie bleibt an der
+  // Zeile stehen, bis sie geklappt hat.
   const speichern = async (a, zaehlung) => {
+    const schl = `${a.abteilung}:${a.code}`;
     if (zaehlung) a.verbraucht = 0;
     try {
       await DB.inventarSetzen(S.adminCode, a.code, a.abteilung, a.bestand, a.minimum, zaehlung);
       if (zaehlung) a.gezaehlt_am = new Date().toISOString();
-    } catch { S.fehler = t("adminFehler"); }
-    render();
+      const gab = S.invFehler[schl];
+      delete S.invFehler[schl];
+      if (gab) { S.fehler = ""; render(); } else zeileFrisch(a);
+    } catch {
+      S.invFehler[schl] = true;
+      S.fehler = `${artName(a)} wurde NICHT gespeichert. Bitte den Wert nochmals eingeben.`;
+      render();
+    }
   };
-  document.querySelectorAll("[data-invbestand]").forEach(inp => inp.onchange = () => {
-    const a = finde(inp.dataset.invbestand); if (!a) return;
-    a.bestand = Math.max(0, parseInt(inp.value, 10) || 0); speichern(a, true);
+  // In den Feldern steht eine Zahl. Wer hineintippt, will sie ersetzen und
+  // nicht aus 0 und 12 eine 120 machen, darum wird der Inhalt beim Antippen
+  // markiert.
+  const markieren = (inp) => { inp.onfocus = () => { try { inp.select(); } catch {} }; };
+  document.querySelectorAll("[data-invbestand]").forEach(inp => {
+    markieren(inp);
+    inp.onchange = () => {
+      const a = finde(inp.dataset.invbestand); if (!a) return;
+      a.bestand = Math.max(0, parseInt(inp.value, 10) || 0); speichern(a, true);
+    };
   });
-  document.querySelectorAll("[data-invmin]").forEach(inp => inp.onchange = () => {
-    const a = finde(inp.dataset.invmin); if (!a) return;
-    a.minimum = Math.max(0, parseInt(inp.value, 10) || 0); speichern(a, false);
+  document.querySelectorAll("[data-invmin]").forEach(inp => {
+    markieren(inp);
+    inp.onchange = () => {
+      const a = finde(inp.dataset.invmin); if (!a) return;
+      a.minimum = Math.max(0, parseInt(inp.value, 10) || 0); speichern(a, false);
+    };
   });
   document.querySelectorAll("[data-invplus]").forEach(b => b.onclick = () => {
     const a = finde(b.dataset.invplus); if (!a) return;
