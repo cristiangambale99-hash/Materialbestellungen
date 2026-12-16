@@ -1886,6 +1886,14 @@ const invStatus = (a) => {
 };
 
 const invWenig = (a) => a.minimum > 0 && invAktuell(a) <= a.minimum;
+// Dieselbe Artikelnummer ist dieselbe Ware im selben Regal, auch wenn sie in
+// mehreren Abteilungen steht. Fuer Summen zaehlt sie darum nur einmal.
+const invEinmal = (liste) => {
+  const gesehen = new Set();
+  return (liste || []).filter(a => !gesehen.has(a.code) && gesehen.add(a.code));
+};
+const invStueckSumme = () => invEinmal(S.inventar).reduce((n, a) => n + Math.max(0, invAktuell(a)), 0);
+const invWenigAnzahl = () => invEinmal(S.inventar).filter(invWenig).length;
 
 function invGefiltert() {
   const q = (S.invSuche || "").trim().toLowerCase();
@@ -1897,8 +1905,8 @@ function invGefiltert() {
 
 function invAdminView() {
   const liste = invGefiltert();
-  const wenig = (S.inventar || []).filter(invWenig).length;
-  const stueck = (S.inventar || []).reduce((n, a) => n + Math.max(0, invAktuell(a)), 0);
+  const wenig = invWenigAnzahl();
+  const stueck = invStueckSumme();
   return `<div class="kopfzeile"><div><h1>Hauptlager</h1>
       <p class="klein">${S.invTab === "bestellen"
         ? "Material für eine Abteilung bestellen"
@@ -1952,7 +1960,10 @@ function invListeView(liste) {
         const jetzt = invAktuell(a);
         return `<tr>
           <td><span class="code">${esc(nrZeig(a.code))}</span> ${esc(artName(a))}
-            <span class="klein hinw">${esc(abtName(a.abteilung))} · ${esc(katName(a.kategorie))}</span></td>
+            <span class="klein hinw">${esc(abtName(a.abteilung))} · ${esc(katName(a.kategorie))}${
+              (S.inventar || []).some(x => x.code === a.code && x !== a)
+                ? " · gemeinsamer Bestand mit " + (S.inventar || []).filter(x => x.code === a.code && x !== a)
+                    .map(x => esc(abtName(x.abteilung))).join(", ") : ""}</span></td>
           <td class="re"><span class="invzelle">
             <button class="link" data-invminus="${schl}">−</button>
             <input type="number" min="0" value="${a.bestand}" data-invbestand="${schl}">
@@ -1969,7 +1980,7 @@ function invListeView(liste) {
 }
 
 function invNachView() {
-  const liste = (S.inventar || []).filter(invWenig)
+  const liste = invEinmal(S.inventar).filter(invWenig)
     .sort((a, b) => (invAktuell(a) - a.minimum) - (invAktuell(b) - b.minimum));
   if (!liste.length) return `<div class="karte mitte">
     <p class="klein">Nichts unter dem Mindestbestand.</p></div>`;
@@ -2050,9 +2061,9 @@ function bindInventar() {
     const st = document.querySelector(`[data-invstatus="${schl}"]`);
     if (st) st.innerHTML = `<span class="kenn ${farbe}">${text}</span>`;
     const k1 = el("invStueck");
-    if (k1) k1.textContent = (S.inventar || []).reduce((n, x) => n + Math.max(0, invAktuell(x)), 0);
+    if (k1) k1.textContent = invStueckSumme();
     const k2 = el("invWenigZahl");
-    if (k2) k2.textContent = (S.inventar || []).filter(invWenig).length;
+    if (k2) k2.textContent = invWenigAnzahl();
   };
   // Eine gescheiterte Speicherung darf nicht untergehen. Sie bleibt an der
   // Zeile stehen, bis sie geklappt hat.
@@ -2062,9 +2073,26 @@ function bindInventar() {
     try {
       await DB.inventarSetzen(S.adminCode, a.code, a.abteilung, a.bestand, a.minimum, zaehlung);
       if (zaehlung) a.gezaehlt_am = new Date().toISOString();
+      // Gleiche Artikelnummer in anderen Abteilungen: gleicher Bestand.
+      const schwestern = (S.inventar || []).filter(x => x.code === a.code && x !== a);
+      schwestern.forEach(x => {
+        x.bestand = a.bestand; x.minimum = a.minimum; x.gezaehlt_am = a.gezaehlt_am;
+        x.verbraucht = a.verbraucht; x.zugang = a.zugang;
+      });
       const gab = S.invFehler[schl];
       delete S.invFehler[schl];
-      if (gab) { S.fehler = ""; render(); } else zeileFrisch(a);
+      if (gab) { S.fehler = ""; render(); }
+      else {
+        zeileFrisch(a);
+        schwestern.forEach(x => {
+          const k = `${x.abteilung}:${x.code}`;
+          const b = document.querySelector(`[data-invbestand="${k}"]`);
+          const m = document.querySelector(`[data-invmin="${k}"]`);
+          if (b) b.value = x.bestand;
+          if (m) m.value = x.minimum;
+          zeileFrisch(x);
+        });
+      }
     } catch {
       S.invFehler[schl] = true;
       S.fehler = `${artName(a)} wurde NICHT gespeichert. Bitte den Wert nochmals eingeben.`;
