@@ -1865,7 +1865,16 @@ const INV_ABT = [["", "Alle"], ["UH", "Unterhalt"], ["PFS", "Putzfrauenservice"]
 // Status, Nachbestellen, die Zahl im Kopf - haengen an diesem Wert, nie am
 // gezaehlten.
 const invBezogen = (a) => Math.max(0, Number(a.verbraucht) || 0);
-const invAktuell = (a) => a.bestand - invBezogen(a);
+// Zugang: was das Hauptlager seit der Zaehlung selbst nachbestellt hat.
+const invZugang = (a) => Math.max(0, Number(a.zugang) || 0);
+const invAktuell = (a) => a.bestand + invZugang(a) - invBezogen(a);
+// Kurzer Hinweis unter der Zahl, woraus sie sich ergibt.
+const invBewegung = (a) => {
+  const t = [];
+  if (invZugang(a)) t.push("+ " + invZugang(a) + " bestellt");
+  if (invBezogen(a)) t.push("− " + invBezogen(a) + " bezogen");
+  return t.length ? t.join(" · ") : "keine Bewegung";
+};
 
 const invStatus = (a) => {
   const n = invAktuell(a);
@@ -1951,8 +1960,7 @@ function invListeView(liste) {
             <span class="klein hinw" data-invdatum="${schl}">${a.gezaehlt_am
               ? "gezählt " + datumKurz(a.gezaehlt_am) : "noch nie gezählt"}</span></td>
           <td class="re" data-invjetzt="${schl}"><b${jetzt < 0 ? ' class="minus"' : ""}>${jetzt}</b>
-            <span class="klein hinw">${weg
-              ? "− " + weg + " bezogen" : "nichts bezogen"}</span></td>
+            <span class="klein hinw">${invBewegung(a)}</span></td>
           <td class="re"><input type="number" min="0" value="${a.minimum}" data-invmin="${schl}"></td>
           <td data-invstatus="${schl}"><span class="kenn ${farbe}">${text}</span>${S.invFehler[schl]
             ? `<span class="kenn rot">nicht gespeichert</span>` : ""}</td></tr>`;
@@ -2038,7 +2046,7 @@ function bindInventar() {
       ? "gezählt " + datumKurz(a.gezaehlt_am) : "noch nie gezählt";
     const j = document.querySelector(`[data-invjetzt="${schl}"]`);
     if (j) j.innerHTML = `<b${jetzt < 0 ? ' class="minus"' : ""}>${jetzt}</b>`
-      + `<span class="klein hinw">${weg ? "− " + weg + " bezogen" : "nichts bezogen"}</span>`;
+      + `<span class="klein hinw">${invBewegung(a)}</span>`;
     const st = document.querySelector(`[data-invstatus="${schl}"]`);
     if (st) st.innerHTML = `<span class="kenn ${farbe}">${text}</span>`;
     const k1 = el("invStueck");
@@ -2050,7 +2058,7 @@ function bindInventar() {
   // Zeile stehen, bis sie geklappt hat.
   const speichern = async (a, zaehlung) => {
     const schl = `${a.abteilung}:${a.code}`;
-    if (zaehlung) a.verbraucht = 0;
+    if (zaehlung) { a.verbraucht = 0; a.zugang = 0; }
     try {
       await DB.inventarSetzen(S.adminCode, a.code, a.abteilung, a.bestand, a.minimum, zaehlung);
       if (zaehlung) a.gezaehlt_am = new Date().toISOString();
