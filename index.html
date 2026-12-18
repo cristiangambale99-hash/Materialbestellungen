@@ -395,6 +395,8 @@ const DB = {
     tabelle(`mitarbeiter_login?personalnummer=eq.${encodeURIComponent(pnr)}&select=*`),
   artikel: (abteilung) =>
     tabelle(`artikel?abteilung=eq.${abteilung}&aktiv=is.true&select=code,kategorie,name_de,name_es,name_pt,name_it,selbst_waehlbar&order=kategorie,name_de`),
+  objektVerlauf: (objektnummer) =>
+    rpc("objekt_artikel_verlauf", { p_objektnummer: String(objektnummer || "") }),
   objekteSuche: (abteilung, q) =>
     tabelle(`kunden_objekte?abteilungen=cs.{${abteilung}}&aktiv=is.true&or=(kundenname.ilike.*${encodeURIComponent(q)}*,objektnummer.ilike.${encodeURIComponent(q)}*)&select=objektnummer,kundenname,adresse,hauptlager,artikel_aus&limit=60`),
   // Der Fuhrpark wird in der Fahrzeug-App gepflegt, nicht hier. Vor dem
@@ -883,7 +885,10 @@ const UH_REFERENZ = {"stand":"2025/09-2026/09","quelle":"Webstar Statistik-Auswe
 
 // Prueft eine Unterhaltsreinigungs-Bestellung gegen diesen Verlauf. Alles im
 // Rahmen geht automatisch an Webstar, Auffaelliges wartet im Adminbereich.
-function uhPruefung(objektnummer, positionen) {
+// bestellt: Artikelnummern, die dieses Objekt ueber die App schon bezogen hat.
+// Ein Array schaltet die Pruefung "noch nie bestellt" ein, null heisst, der
+// Verlauf liess sich nicht laden, und ohne Angabe bleibt sie aus.
+function uhPruefung(objektnummer, positionen, bestellt) {
   const r = UH_REFERENZ.regel;
   const o = UH_REFERENZ.objekte[String(objektnummer || "")];
   const gruende = [];
@@ -903,6 +908,16 @@ function uhPruefung(objektnummer, positionen) {
           ? p.menge + " bestellt, üblich sind " + (Math.round(monat * 10) / 10)
             + " pro Monat" + (eigen != null ? " in diesem Objekt" : " über alle Objekte")
           : p.menge + " bestellt, im letzten Jahr nie bezogen" });
+    }
+  }
+  if (bestellt !== undefined) {
+    if (!Array.isArray(bestellt))
+      gruende.push({ art: "neu", text: "Der Bestellverlauf des Objekts konnte nicht geprüft werden" });
+    else for (const p of positionen || []) {
+      if (p.freitext || !p.code || !(p.menge > 0)) continue;
+      if ((o && o.art[p.code] != null) || bestellt.includes(p.code)) continue;
+      gruende.push({ art: "neu", code: p.code, name: p.anzeige || p.name,
+        text: "für dieses Objekt noch nie bestellt" });
     }
   }
   if ((positionen || []).some(p => p.freitext))
@@ -2924,11 +2939,17 @@ function adminAktion(b) {
         <p class="klein">${t("webstarGesendet")}${b.freigegeben_am?" · "+datumKurz(b.freigegeben_am):""}</p></div>`;
 
     const pr = uhPruefung((b.kunden[0]||{}).objektnummer, b.positionen);
+    // "Noch nie bestellt" wurde beim Absenden geprueft und gilt weiter, solange
+    // der Artikel in der Bestellung steht.
+    const neuGemeldet = (((b.pruefung || {}).gruende) || []).filter(g => g.art === "neu"
+      && (!g.code || b.positionen.some(p => p.code === g.code && p.menge > 0)));
+    if (neuGemeldet.length) { pr.gruende = neuGemeldet.concat(pr.gruende); pr.auffaellig = true; }
     const gemeldet = !!(b.pruefung && b.pruefung.auffaellig);
     const warnen = gemeldet || !!(pr && pr.auffaellig);
     return `<div class="${warnen ? "pruefbox" : "info"}">
       <b${warnen ? "" : ' class="klein"'}>${warnen
-        ? "Überdurchschnittlich – manuell freigeben" : t("freigabe")}</b>
+        ? (neuGemeldet.length ? "Neuer Artikel für dieses Objekt – manuell freigeben"
+            : "Überdurchschnittlich – manuell freigeben") : t("freigabe")}</b>
       <p class="klein">${warnen
         ? (pr.verlauf
             ? "Verglichen mit dem Verlauf dieses Objekts aus den letzten zwölf Monaten."
@@ -3344,10 +3365,22 @@ async function senden() {
   if (mehrereKunden() && S.aktKunde && hatInhalt(S.aktKunde)) { S.kunden.push(S.aktKunde); S.aktKunde = null; }
   S.laden = true; S.fehler = ""; render();
 
+  // Ein Artikel, den das Objekt noch nie bezogen hat, geht nicht von selbst
+  // an Webstar. Laesst sich der Verlauf nicht laden, wartet die Bestellung
+  // ebenfalls auf die Freigabe.
+  const uhKontrolle = S.abteilung === "UH" && !springerModus();
+  let uhVerlauf = null;
+  if (uhKontrolle) {
+    try {
+      const v = await DB.objektVerlauf((S.kunden[0]||{}).objektnummer);
+      if (Array.isArray(v)) uhVerlauf = v;
+    } catch (e) { console.warn("Verlauf nicht ladbar:", e); }
+  }
+
   const daten = {
     personalnummer: S.user.personalnummer,
-    pruefung: S.abteilung === "UH" && !springerModus()
-      ? uhPruefung((S.kunden[0]||{}).objektnummer, S.positionen) : null,
+    pruefung: uhKontrolle
+      ? uhPruefung((S.kunden[0]||{}).objektnummer, S.positionen, uhVerlauf) : null,
     abteilung: S.abteilung,
     lieferart: lieferart(),
     fahrzeug_nr: nutztFahrzeug() ? S.fahrzeug : null,
