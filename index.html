@@ -431,6 +431,7 @@ const DB = {
   lagerZugang: (code) => rpc("lager_zugang_v3", { code }),
   setAusgeben: (code, set, anzahl) =>
     rpc("set_ausgeben", { p_zugang: code, p_set: set, p_anzahl: anzahl }),
+  setsListe: (code) => rpc("lager_sets_liste", { p_zugang: code }),
   setZurueck: (code, ausgabe) =>
     rpc("set_ausgabe_zurueck", { p_zugang: code, p_ausgabe: ausgabe }),
   inventarSetzen: (code, art, abt, bestand, minimum, zaehlung) =>
@@ -791,7 +792,7 @@ const S = {
   adminPosOffen: {},   // je Bestellung: Positionsliste aufgeklappt?
   aus: { von: "", bis: "", suche: "", status: "", kat: "" }, ausListe: [], ausAbt: "UH",
   rechnungen: [], rechnung: null, buchTab: "pruefen", buchFehler: "", buchLaden: false,
-  inventarForm: false, inventar: [], invSets: [], invAusgaben: [], invSetAnzahl: {}, invSetLaedt: false, invSetMeldung: "", invFehler: {}, invTab: "inventar", lagerBestellt: false, invAbt: "", invSuche: "", invNurWenig: false,
+  inventarForm: false, inventar: [], invSets: [], invAusgaben: [], invSetAnzahl: {}, invSetLaedt: false, invSetMeldung: "", setOffen: "", setsGeladen: false, invFehler: {}, invTab: "inventar", lagerBestellt: false, invAbt: "", invSuche: "", invNurWenig: false,
   uhTab: "bestellungen", uhOffen: null, uhObjekt: null, uhSuche: "",
   uhObjekte: [], uhVerrechnung: [], uhVerrErledigt: false,
   aktKunde: null,      // laufender Block (PFS)
@@ -1967,24 +1968,24 @@ function lagerBestellView() {
 const invSetZahl = (code) => Math.max(1, Math.min(50, Number(S.invSetAnzahl[code]) || 1));
 const zeitKurz = (d) => { const x = new Date(d); const z = (n) => String(n).padStart(2, "0");
   return `${z(x.getDate())}.${z(x.getMonth() + 1)}. ${z(x.getHours())}:${z(x.getMinutes())}`; };
-function invSetView() {
+function setKarteView() {
   if (!(S.invSets || []).length) return "";
-  return `<div class="karte" id="invSetKarte">
+  const offen = (S.invSets || []).find(x => x.code === S.setOffen);
+  return `<div class="karte" id="setKarte">
     <h2 style="margin:0 0 4px">Set ausgeben</h2>
-    <p class="klein">Zieht jeden Artikel des Sets einzeln vom Lager ab.</p>
-    ${S.invSets.map(s => `<div class="reihe" style="align-items:center;gap:10px;margin-top:10px">
-        <div style="flex:1;min-width:150px"><b>${esc(s.name)}</b>
-          <details><summary class="klein">${(s.inhalt || []).length} Artikel</summary>
-            <span class="klein hinw">${(s.inhalt || []).map(i => {
-              const a = (S.inventar || []).find(x => x.code === i.code);
-              return esc((Number(i.menge) !== 1 ? Number(i.menge) + " × " : "") + (a ? artName(a) : i.code));
-            }).join(" · ")}</span></details></div>
+    <p class="klein">Set antippen. Die Ausgabe zieht jeden Artikel einzeln vom Lager ab.</p>
+    <div class="reihe" style="margin-top:8px">${S.invSets.map(s =>
+      `<button class="wahl ${S.setOffen === s.code ? "an" : ""}" data-setwahl="${esc(s.code)}">${esc(s.name)}
+        · ${(s.inhalt || []).length} Artikel</button>`).join("")}</div>
+    ${offen ? `<p class="klein hinw" style="margin-top:10px">${(offen.inhalt || []).map(i =>
+        esc((Number(i.menge) !== 1 ? Number(i.menge) + " × " : "") + (i.name || i.code))).join(" · ")}</p>
+      <div class="reihe" style="align-items:center;gap:10px;margin-top:8px">
         <span class="invzelle">
-          <button class="link" data-setminus="${esc(s.code)}">−</button>
-          <input type="number" min="1" max="50" value="${invSetZahl(s.code)}" data-setzahl="${esc(s.code)}">
-          <button class="link" data-setplus="${esc(s.code)}">+</button></span>
-        <button class="btn" data-setaus="${esc(s.code)}"${S.invSetLaedt ? " disabled" : ""}>Ausgeben</button>
-      </div>`).join("")}
+          <button class="link" data-setminus="${esc(offen.code)}">−</button>
+          <input type="number" min="1" max="50" value="${invSetZahl(offen.code)}" data-setzahl="${esc(offen.code)}">
+          <button class="link" data-setplus="${esc(offen.code)}">+</button></span>
+        <button class="btn" data-setaus="${esc(offen.code)}"${S.invSetLaedt ? " disabled" : ""}>Ausgeben</button>
+      </div>` : ""}
     ${S.invSetMeldung ? `<p class="klein" id="invSetMeldung" style="margin-top:10px"><b>${esc(S.invSetMeldung)}</b></p>` : ""}
     ${(S.invAusgaben || []).length ? `<p class="klein" style="margin:12px 0 2px">Letzte Ausgaben</p>
       ${S.invAusgaben.map(g => `<div class="reihe klein" style="align-items:center;gap:10px">
@@ -1993,8 +1994,57 @@ function invSetView() {
   </div>`;
 }
 
+async function setsLaden() {
+  const z = await DB.setsListe(S.adminCode);
+  const zz = Array.isArray(z) ? z[0] : z;
+  S.invSets = (zz && zz.sets) || []; S.invAusgaben = (zz && zz.ausgaben) || [];
+  S.setsGeladen = true;
+}
+
+function bindSets() {
+  document.querySelectorAll("[data-setwahl]").forEach(b => b.onclick = () => {
+    S.setOffen = S.setOffen === b.dataset.setwahl ? "" : b.dataset.setwahl;
+    S.invSetMeldung = ""; render(); });
+  document.querySelectorAll("[data-setzahl]").forEach(i => i.onchange = () => {
+    S.invSetAnzahl[i.dataset.setzahl] = Number(i.value) || 1;
+    i.value = invSetZahl(i.dataset.setzahl); });
+  document.querySelectorAll("[data-setminus],[data-setplus]").forEach(b => b.onclick = () => {
+    const c = b.dataset.setminus || b.dataset.setplus;
+    S.invSetAnzahl[c] = invSetZahl(c) + (b.dataset.setplus ? 1 : -1);
+    render(); });
+  document.querySelectorAll("[data-setaus]").forEach(b => b.onclick = async () => {
+    if (S.invSetLaedt) return;
+    const c = b.dataset.setaus, n = invSetZahl(c);
+    const set = (S.invSets || []).find(x => x.code === c);
+    S.invSetLaedt = true; S.fehler = ""; S.invSetMeldung = ""; render();
+    let gebucht = false;
+    try {
+      await DB.setAusgeben(S.adminCode, c, n);
+      gebucht = true;
+      S.invSetAnzahl[c] = 1;
+      S.invSetMeldung = `${n} × ${set ? set.name : c} ausgegeben und vom Lager abgezogen.`;
+      await setsLaden();
+    } catch (e) {
+      S.fehler = gebucht
+        ? "Das Set ist ausgegeben, die Anzeige konnte aber nicht neu geladen werden. Bitte «Aktualisieren» drücken."
+        : "Das Set wurde NICHT ausgegeben. Bitte nochmals versuchen.";
+    }
+    S.invSetLaedt = false; render();
+  });
+  document.querySelectorAll("[data-setzurueck]").forEach(b => b.onclick = async () => {
+    if (S.invSetLaedt) return;
+    S.invSetLaedt = true; S.fehler = ""; S.invSetMeldung = ""; render();
+    try {
+      await DB.setZurueck(S.adminCode, b.dataset.setzurueck);
+      S.invSetMeldung = "Ausgabe rückgängig gemacht.";
+      await setsLaden();
+    } catch (e) { S.fehler = "Die Ausgabe konnte nicht rückgängig gemacht werden. Bitte «Aktualisieren» drücken und prüfen."; }
+    S.invSetLaedt = false; render();
+  });
+}
+
 function invListeView(liste) {
-  return `${invSetView()}<div class="karte">
+  return `<div class="karte">
     <div class="reihe">${INV_ABT.map(([k, n]) =>
       `<button class="wahl ${(S.invAbt || "") === k ? "an" : ""}" data-invabt="${k}">${n}</button>`).join("")}</div>
     <div class="suchfeld" style="margin-top:8px">
@@ -2088,48 +2138,6 @@ function bindInventar() {
   document.querySelectorAll("[data-invabt]").forEach(b =>
     b.onclick = () => { S.invAbt = b.dataset.invabt; render(); });
   if (el("invWenig")) el("invWenig").onchange = (e) => { S.invNurWenig = e.target.checked; render(); };
-  const invNeuLaden = async () => {
-    const z = await DB.lagerZugang(S.adminCode);
-    const zz = Array.isArray(z) ? z[0] : z;
-    S.inventar = (zz && zz.artikel) || S.inventar;
-    S.invSets = (zz && zz.sets) || S.invSets; S.invAusgaben = (zz && zz.ausgaben) || [];
-  };
-  document.querySelectorAll("[data-setzahl]").forEach(i => i.onchange = () => {
-    S.invSetAnzahl[i.dataset.setzahl] = Number(i.value) || 1;
-    i.value = invSetZahl(i.dataset.setzahl); });
-  document.querySelectorAll("[data-setminus],[data-setplus]").forEach(b => b.onclick = () => {
-    const c = b.dataset.setminus || b.dataset.setplus;
-    S.invSetAnzahl[c] = invSetZahl(c) + (b.dataset.setplus ? 1 : -1);
-    render(); });
-  document.querySelectorAll("[data-setaus]").forEach(b => b.onclick = async () => {
-    if (S.invSetLaedt) return;
-    const c = b.dataset.setaus, n = invSetZahl(c);
-    const set = (S.invSets || []).find(x => x.code === c);
-    S.invSetLaedt = true; S.fehler = ""; S.invSetMeldung = ""; render();
-    let gebucht = false;
-    try {
-      await DB.setAusgeben(S.adminCode, c, n);
-      gebucht = true;
-      S.invSetAnzahl[c] = 1;
-      S.invSetMeldung = `${n} × ${set ? set.name : c} ausgegeben und vom Lager abgezogen.`;
-      await invNeuLaden();
-    } catch (e) {
-      S.fehler = gebucht
-        ? "Das Set ist ausgegeben, die Anzeige konnte aber nicht neu geladen werden. Bitte «Aktualisieren» drücken."
-        : "Das Set wurde NICHT ausgegeben. Bitte nochmals versuchen.";
-    }
-    S.invSetLaedt = false; render();
-  });
-  document.querySelectorAll("[data-setzurueck]").forEach(b => b.onclick = async () => {
-    if (S.invSetLaedt) return;
-    S.invSetLaedt = true; S.fehler = ""; S.invSetMeldung = ""; render();
-    try {
-      await DB.setZurueck(S.adminCode, b.dataset.setzurueck);
-      S.invSetMeldung = "Ausgabe rückgängig gemacht.";
-      await invNeuLaden();
-    } catch (e) { S.fehler = "Die Ausgabe konnte nicht rückgängig gemacht werden. Bitte «Aktualisieren» drücken und prüfen."; }
-    S.invSetLaedt = false; render();
-  });
   const s = el("invSuche");
   if (s) s.oninput = () => {
     S.invSuche = s.value; const p = s.selectionStart; render();
@@ -2260,6 +2268,7 @@ function adminView() {
       <button class="chip${S.adminNurHl?" an":""}" id="fHl">Hauptlager${hl?` · ${hl}`:""}</button>
     </div>
     ${S.fehler?`<p class="fehler">${esc(S.fehler)}</p>`:""}
+    ${S.lagerTab !== "auswertung" && S.adminFilterAbt === "PFS" ? setKarteView() : ""}
     ${S.lagerTab === "auswertung" ? ""
       : gefiltert.length ? gefiltert.map(adminKarte).join("")
       : `<div class="karte mitte"><p class="klein">${t("keineBestellungen")}</p></div>`}`;
@@ -3898,7 +3907,13 @@ function bindAdmin() {
   document.querySelectorAll("[data-lagerabt]").forEach(b =>
     b.onclick = () => { S.lagerAbt = b.dataset.lagerabt; render(); });
   if (!el("fAbt")) return;
-  el("fAbt").onchange = (e) => { S.adminFilterAbt = e.target.value; render(); };
+  el("fAbt").onchange = (e) => { S.adminFilterAbt = e.target.value; S.setsGeladen = false; render(); };
+  bindSets();
+  if (S.adminFilterAbt === "PFS" && !S.setsGeladen && !S.setsHolt) {
+    S.setsHolt = true;
+    setsLaden().catch(e => console.warn("Sets nicht ladbar:", e))
+      .finally(() => { S.setsHolt = false; S.setsGeladen = true; render(); });
+  }
   el("fStatus").onchange = (e) => { S.adminFilterStatus = e.target.value; render(); };
   if (el("fHl")) el("fHl").onclick = () => { S.adminNurHl = !S.adminNurHl; render(); };
   document.querySelectorAll("[data-status]").forEach(sel => sel.onchange = async () => {
