@@ -530,7 +530,7 @@ const T = {
     zurueck: "Zurück", weiter: "Weiter",
     keineBestellungen: "Noch keine Bestellungen erfasst.",
     adminTitelDash: "Admin-Dashboard", adminHinweis: "Geteilter Zugriff per Zugangscode",
-    offen: "Offen", inBearbeitung: "In Bearbeitung", erledigt: "Erledigt",
+    offen: "Offen", inBearbeitung: "In Bearbeitung", erledigt: "Erledigt", bereitErledigt: "Bereit / Erledigt",
     alleAbteilungen: "Alle Abteilungen", alleStatus: "Alle Status",
     artikel: "Artikel", aktualisieren: "Aktualisieren",
     ladefehler: "Verbindung zur Datenbank fehlgeschlagen.", laden: "Wird geladen…",
@@ -596,7 +596,7 @@ const T = {
     zurueck: "Volver", weiter: "Siguiente",
     keineBestellungen: "Todavía no hay pedidos.",
     adminTitelDash: "Panel de administración", adminHinweis: "Acceso compartido mediante código",
-    offen: "Abierto", inBearbeitung: "En proceso", erledigt: "Completado",
+    offen: "Abierto", inBearbeitung: "En proceso", erledigt: "Completado", bereitErledigt: "Listo / Completado",
     alleAbteilungen: "Todos los departamentos", alleStatus: "Todos los estados",
     artikel: "artículos", aktualisieren: "Actualizar",
     ladefehler: "Error de conexión con la base de datos.", laden: "Cargando…",
@@ -662,7 +662,7 @@ const T = {
     zurueck: "Voltar", weiter: "Avançar",
     keineBestellungen: "Ainda não há pedidos.",
     adminTitelDash: "Painel de administração", adminHinweis: "Acesso partilhado por código",
-    offen: "Aberto", inBearbeitung: "Em processamento", erledigt: "Concluído",
+    offen: "Aberto", inBearbeitung: "Em processamento", erledigt: "Concluído", bereitErledigt: "Pronto / Concluído",
     alleAbteilungen: "Todos os departamentos", alleStatus: "Todos os estados",
     artikel: "artigos", aktualisieren: "Atualizar",
     ladefehler: "Erro de ligação à base de dados.", laden: "A carregar…",
@@ -728,7 +728,7 @@ const T = {
     zurueck: "Indietro", weiter: "Avanti",
     keineBestellungen: "Ancora nessun ordine.",
     adminTitelDash: "Pannello amministrativo", adminHinweis: "Accesso condiviso tramite codice",
-    offen: "Aperto", inBearbeitung: "In lavorazione", erledigt: "Completato",
+    offen: "Aperto", inBearbeitung: "In lavorazione", erledigt: "Completato", bereitErledigt: "Pronto / Completato",
     alleAbteilungen: "Tutti i reparti", alleStatus: "Tutti gli stati",
     artikel: "articoli", aktualisieren: "Aggiorna",
     ladefehler: "Errore di connessione al database.", laden: "Caricamento…",
@@ -813,13 +813,17 @@ const S = {
 // Statuswerte in der Reihenfolge des Ablaufs
 const ADMIN_STATUS = ["offen","in_bearbeitung","freigegeben","bereit","erledigt"];
 const STATUS_LABEL = { offen:"offen", in_bearbeitung:"inBearbeitung",
-  freigegeben:"freigegeben", bereit:"bereit", erledigt:"erledigt" };
+  freigegeben:"freigegeben", bereit:"bereitErledigt", erledigt:"bereitErledigt" };
+// Bereit und erledigt gelten als ein Schritt: das Material ist gerichtet und
+// vom Lager abgezogen. In der Datenbank bleiben beide Werte bestehen.
+const istFertig = (st) => st === "bereit" || st === "erledigt";
+const statusPasst = (st, filter) => !filter || (istFertig(filter) ? istFertig(st) : st === filter);
 // Die Unterhaltsreinigung laeuft neu ueber die Kontrolle im Adminbereich.
 // Springer bestellen weiter ueber ein Fahrzeug und bleiben davon unberuehrt.
 const uhFreigabe = () => S.abteilung === "UH" && !springerModus();
 const statusOptionen = (b) => ["offen","in_bearbeitung"]
-  .concat(b.status === "freigegeben" || b.status === "bereit" ? [b.status] : [])
-  .concat(["erledigt"]);
+  .concat(b.status === "freigegeben" ? [b.status] : [])
+  .concat([b.status === "bereit" ? "bereit" : "erledigt"]);
 const datumKurz = (d) => {
   if (!d) return "";
   const m = String(d).match(/^(\d{4})-(\d{2})-(\d{2})/);
@@ -2212,18 +2216,18 @@ function adminView() {
   if (S.adminRolle === "uh") return uhAdminView();
   const d = S.adminDaten;
   const z = (s) => d.filter(b=>b.status===s).length;
-  const hl = d.filter(b => b.hauptlager && b.status !== "erledigt").length;
+  const hl = d.filter(b => b.hauptlager && !istFertig(b.status)).length;
   const gefiltert = d.filter(b =>
     (!S.adminFilterAbt || b.abteilung===S.adminFilterAbt) &&
-    (!S.adminFilterStatus || b.status===S.adminFilterStatus) &&
+    statusPasst(b.status, S.adminFilterStatus) &&
     (!S.adminNurHl || b.hauptlager));
   return `<div class="kopfzeile"><div><h1>${t("adminTitelDash")}</h1>
       <p class="klein">${t("adminHinweis")}</p></div>
       <button class="btn sek" id="refresh">${t("aktualisieren")}</button></div>
     <div class="kacheln">
       <div class="kachel"><b>${z("offen")}</b><span>${t("offen")}</span></div>
-      <div class="kachel"><b>${z("in_bearbeitung")+z("freigegeben")+z("bereit")}</b><span>${t("inBearbeitung")}</span></div>
-      <div class="kachel"><b>${z("erledigt")}</b><span>${t("erledigt")}</span></div>
+      <div class="kachel"><b>${z("in_bearbeitung")+z("freigegeben")}</b><span>${t("inBearbeitung")}</span></div>
+      <div class="kachel"><b>${z("bereit")+z("erledigt")}</b><span>${t("bereitErledigt")}</span></div>
     </div>
     <div class="tabs">
       <button class="${S.lagerTab!=="auswertung"?"an":""}" data-lagertab="bestellungen">Bestellungen</button>
@@ -2237,8 +2241,7 @@ function adminView() {
         <option value="offen"${S.adminFilterStatus==="offen"?" selected":""}>${t("offen")}</option>
         <option value="in_bearbeitung"${S.adminFilterStatus==="in_bearbeitung"?" selected":""}>${t("inBearbeitung")}</option>
         <option value="freigegeben"${S.adminFilterStatus==="freigegeben"?" selected":""}>${t("freigegeben")}</option>
-        <option value="bereit"${S.adminFilterStatus==="bereit"?" selected":""}>${t("bereit")}</option>
-        <option value="erledigt"${S.adminFilterStatus==="erledigt"?" selected":""}>${t("erledigt")}</option></select>
+        <option value="erledigt"${istFertig(S.adminFilterStatus)?" selected":""}>${t("bereitErledigt")}</option></select>
       <button class="chip${S.adminNurHl?" an":""}" id="fHl">Hauptlager${hl?` · ${hl}`:""}</button>
     </div>
     ${S.fehler?`<p class="fehler">${esc(S.fehler)}</p>`:""}
@@ -2584,7 +2587,7 @@ function ausGefiltert(liste) {
     const tag = String(b.erstellt_am || "").slice(0, 10);
     if (f.von && tag && tag < f.von) return false;
     if (f.bis && tag && tag > f.bis) return false;
-    if (f.status && b.status !== f.status) return false;
+    if (!statusPasst(b.status, f.status)) return false;
     if (!q) return true;
     const heu = [b.nummer, b.mitarbeiter, b.fahrzeug, b.lieferadresse]
       .concat((b.kunden || []).map(k => `${k.kundenname} ${k.objektnummer}`))
@@ -2603,7 +2606,7 @@ function ausFilterLeiste(liste, gefiltert) {
     .filter(Boolean))].sort().reverse();
   const kats = [...new Set(liste.flatMap(b => (b.positionen || [])
     .map(p => String(p.code || "").split("-")[0])).filter(Boolean))].sort();
-  const stati = [...new Set(liste.map(b => b.status).filter(Boolean))];
+  const stati = [...new Set(liste.map(b => istFertig(b.status) ? "erledigt" : b.status).filter(Boolean))];
   const gleich = (a) => { const [v, bi] = ausZeitraum(a); return f.von === v && f.bis === bi; };
   const chip = (a, name) =>
     `<button class="wahl ${gleich(a) ? "an" : ""}" data-ausbereich="${a}">${name}</button>`;
