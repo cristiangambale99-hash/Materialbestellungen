@@ -295,6 +295,38 @@ label.foto{display:inline-block;margin-top:3px;cursor:pointer}
 
 .info{background:#eef4f5;border:1px solid var(--linie);border-radius:9px;padding:12px;margin:10px 0}
 .fakten{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin:12px 0}
+.bek{max-width:660px;margin:0 auto}
+.bek .schritt{display:flex;align-items:center;gap:10px;margin:0 0 14px;font-size:16px;font-weight:700;color:var(--ink)}
+.bek .schritt i{font-style:normal;width:28px;height:28px;border-radius:50%;background:var(--tuerkis-l);color:var(--tuerkis-d);
+  display:flex;align-items:center;justify-content:center;font-size:13px;flex:none}
+.bek .karte{border-radius:16px;padding:18px}
+.bek .bkgrid{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.bek .bkwahl{border:1.5px solid var(--linie);background:#fff;border-radius:12px;padding:14px 12px;text-align:left;
+  font-family:inherit;font-size:14px;font-weight:700;color:var(--ink);cursor:pointer;min-height:56px;line-height:1.25}
+.bek .bkwahl.an{border-color:var(--tuerkis);background:var(--tuerkis-l);color:var(--tuerkis-d)}
+.bek .bkwahl.breit{grid-column:1/-1}
+.bek .bkliste{max-height:360px;overflow:auto;border:1px solid var(--linie);border-radius:12px;margin-top:8px;background:#fff}
+.bek .bkgruppe{padding:12px 14px;border-bottom:1px solid var(--linie)}
+.bek .bkgruppe:last-child{border-bottom:none}
+.bek .bkkopf{display:flex;align-items:baseline;gap:10px}
+.bek .bkkopf b{flex:1;font-size:14px}
+.bek .bkgroessen{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+.bek .bkgr{min-width:46px;height:40px;padding:0 10px;border-radius:10px;border:1.5px solid var(--linie);background:#fff;
+  font-family:inherit;font-size:13px;font-weight:700;color:var(--ink);cursor:pointer}
+.bek .bkgr.an{background:var(--tuerkis);border-color:var(--tuerkis);color:#fff}
+.bek .bkzeile{display:flex;align-items:center;gap:10px;padding:10px 12px;border:1px solid var(--linie);border-radius:12px;
+  margin-bottom:8px;background:#fff}
+.bek .bkzeile b{font-size:14px}
+.bek .bkstep{display:flex;align-items:center;gap:6px;flex:none}
+.bek .bkstep button{width:40px;height:40px;border-radius:10px;border:1.5px solid var(--linie);background:#fff;font-size:20px;
+  line-height:1;color:var(--tuerkis-d);cursor:pointer;font-family:inherit}
+.bek .bkstep span{min-width:26px;text-align:center;font-weight:700;font-size:16px}
+.bek .bksumme{display:flex;align-items:center;gap:12px;background:var(--tuerkis-l);border-radius:12px;padding:14px 16px;margin-top:14px}
+.bek .bksumme .wert{font-size:22px;font-weight:700;color:var(--ink)}
+.bek .bkperson{display:flex;align-items:center;gap:12px;border:1.5px solid var(--tuerkis);background:var(--tuerkis-l);
+  border-radius:12px;padding:12px 14px}
+.bek .bkperson .avatar{width:40px;height:40px;font-size:14px;margin:0;flex:none}
+@media(max-width:420px){.bek .bkgrid{grid-template-columns:1fr}}
 .sigbox{position:relative;border:1px solid #cfd8da;border-radius:9px;background:#fff;overflow:hidden}
 .sigbox canvas{display:block;width:100%;height:180px;touch-action:none}
 .sighint{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;
@@ -798,7 +830,7 @@ const S = {
   inventarForm: false, inventar: [], invSets: [], invAusgaben: [], invSetAnzahl: {}, invSetLaedt: false, invSetMeldung: "", setOffen: "", setsGeladen: false,
   bekForm: false, bek: { ma: null, abt: [], art: "", pos: {}, depot: "", depotHand: false, ok: false,
     sigMa: null, sigHg: null, email: "", herausgeber: "", hgAndere: false },
-  bekArtikel: [], bekLetzte: [], bekArtSuche: "", bekErgebnis: null, bekSendet: false, invFehler: {}, invTab: "inventar", lagerBestellt: false, invAbt: "", invSuche: "", invNurWenig: false,
+  bekArtikel: [], bekLetzte: [], bekArtSuche: "", bekListeOffen: false, bekErgebnis: null, bekSendet: false, invFehler: {}, invTab: "inventar", lagerBestellt: false, invAbt: "", invSuche: "", invNurWenig: false,
   uhTab: "bestellungen", uhOffen: null, uhObjekt: null, uhSuche: "",
   uhObjekte: [], uhVerrechnung: [], uhVerrErledigt: false,
   aktKunde: null,      // laufender Block (PFS)
@@ -2294,7 +2326,7 @@ const bekOhneDepot = () => S.bek.art === "austausch" || S.bek.art === "ohne";
 const bekRechne = () => Object.entries(S.bek.pos).reduce((n, [code, m]) =>
   n + (Number(((S.bekArtikel || []).find(a => a.code === code) || {}).depot) || 0) * m, 0);
 const bekDepot = () => bekOhneDepot() ? 0
-  : S.bek.depotHand ? Math.max(0, Number(String(S.bek.depot).replace(",", ".")) || 0) : bekRechne();
+  : S.bek.depotHand ? Math.max(0, Number(String(S.bek.depot).replace(/[^0-9.,]/g, "").replace(",", ".")) || 0) : bekRechne();
 const bekMailOk = (a) => !a || /^[^@\s]+@[^@\s.]+\.[^@\s]+$/.test(a);
 function bekFehlt() {
   const b = S.bek, f = [];
@@ -2333,69 +2365,125 @@ function bekErgebnisView(r) {
   </div>`;
 }
 
+// Aus "Pullover XL" oder "Aussenjacke HH schwarz / L" wird Typ und Groesse,
+// damit die Liste pro Kleidungsstueck eine Zeile mit Groessen zeigt.
+function bekTeile(name) {
+  const m = String(name).match(/^(.*?)(\s*\/\s*|\s+)(XXL|XL|XS|S|M|L|\d{2})(\s*\(.*\))?$/);
+  if (!m || !m[1].trim()) return { typ: String(name), groesse: "" };
+  return { typ: (m[1].trim() + (m[4] || "")).trim(), groesse: m[3] };
+}
+const BEK_GROESSEN = ["XS", "S", "M", "L", "XL", "XXL"];
+function bekGruppen(liste) {
+  const g = new Map();
+  for (const a of liste) {
+    const t = bekTeile(a.name);
+    // Gleicher Typ mit anderem Depot bleibt getrennt, sonst stimmt der Betrag nicht.
+    const k = t.typ + "|" + (Number(a.depot) || 0) + "|" + (t.groesse ? "g" : a.code);
+    if (!g.has(k)) g.set(k, { typ: t.typ, depot: Number(a.depot) || 0, teile: [] });
+    const gr = g.get(k);
+    if (gr.teile.some(x => x.groesse === t.groesse)) {
+      g.set(k + "|" + a.code, { typ: a.name, depot: Number(a.depot) || 0, teile: [{ code: a.code, groesse: "" }] });
+    } else gr.teile.push({ code: a.code, groesse: t.groesse });
+  }
+  const rang = (x) => { const i = BEK_GROESSEN.indexOf(x); return i >= 0 ? i : 100 + (Number(x) || 0); };
+  return [...g.values()].map(x => ({ ...x, teile: x.teile.sort((a, b) => rang(a.groesse) - rang(b.groesse)) }))
+    .sort((a, b) => a.typ.localeCompare(b.typ, "de"));
+}
+const bekDepotText = (d) => Number(d) ? "Depot CHF " + Number(d).toFixed(2) : "kein Depot hinterlegt";
+
 function bekArtListe() {
   const q = (S.bekArtSuche || "").trim().toLowerCase();
-  const liste = (S.bekArtikel || []).filter(a => !S.bek.pos[a.code]
-    && (!q || a.name.toLowerCase().includes(q) || a.code.includes(q)));
-  if (!q) return `<p class="klein">${liste.length} Artikel. Tippe ein paar Buchstaben, zum Beispiel «Pullover» oder «Hose».</p>`;
-  if (!liste.length) return `<p class="klein">Kein Artikel gefunden.</p>`;
-  return liste.slice(0, 12).map(a => `<button class="eintrag" data-bekplus="${esc(a.code)}">
-      <span style="flex:1"><b>${esc(a.name)}</b><span class="klein">${esc(a.code)}${
-        Number(a.depot) ? " · Depot CHF " + Number(a.depot).toFixed(2) : ""}</span></span><span>+</span></button>`).join("")
-    + (liste.length > 12 ? `<p class="klein">${liste.length - 12} weitere, bitte genauer suchen.</p>` : "");
+  const liste = (S.bekArtikel || []).filter(a =>
+    !q || a.name.toLowerCase().includes(q) || a.code.includes(q));
+  if (!liste.length) return `<div class="bkgruppe"><span class="klein">Kein Artikel gefunden.</span></div>`;
+  return bekGruppen(liste).map(g => `<div class="bkgruppe">
+      <div class="bkkopf"><b>${esc(g.typ)}</b><span class="klein">${bekDepotText(g.depot)}</span></div>
+      <div class="bkgroessen">${g.teile.map(x => {
+        const n = S.bek.pos[x.code] || 0;
+        return `<button class="bkgr${n ? " an" : ""}" data-bekplus="${esc(x.code)}">${
+          esc(x.groesse || (n ? "gewählt" : "Hinzufügen"))}${n > 1 ? " · " + n : ""}</button>`;
+      }).join("")}</div></div>`).join("");
+}
+
+function bekGewaehltView() {
+  const b = S.bek, e = Object.entries(b.pos);
+  if (!e.length) return `<p class="klein" style="margin:0 0 10px">Noch nichts gewählt.</p>`;
+  return e.map(([code, m]) => {
+    const a = (S.bekArtikel || []).find(x => x.code === code) || {};
+    return `<div class="bkzeile"><span style="flex:1;min-width:0"><b>${esc(a.name || code)}</b>
+        <span class="klein" style="display:block">${esc(code)} · ${Number(a.depot)
+          ? "Depot CHF " + (Number(a.depot) * m).toFixed(2)
+          : `<span class="kenn warn" style="margin:0">kein Depot hinterlegt</span>`}</span></span>
+      <span class="bkstep"><button data-bekminus="${esc(code)}" aria-label="Weniger">−</button>
+        <span>${m}</span><button data-bekmehr="${esc(code)}" aria-label="Mehr">+</button></span></div>`;
+  }).join("");
+}
+
+function bekDepotView() {
+  const b = S.bek;
+  if (bekOhneDepot()) return `<div class="bksumme"><span style="flex:1"><b>Kein Depot</b>
+    <span class="klein" style="display:block">Kostenloser Austausch</span></span><span class="wert">CHF 0.00</span></div>`;
+  const ohne = Object.keys(b.pos).filter(c => !Number(((S.bekArtikel || []).find(a => a.code === c) || {}).depot)).length;
+  const hand = b.depotHand || ohne > 0;
+  return `<div class="bksumme"><span style="flex:1"><b>${bekRueck() ? "Depot-Rückvergütung" : "Total Depot"}</b>
+      <span class="klein" style="display:block">${hand ? "von Hand eingetragen" : "aus den Artikeln berechnet"}</span></span>
+      ${hand ? `<span style="display:flex;align-items:center;gap:6px"><b>CHF</b>
+          <input id="bekDepot" inputmode="decimal" style="width:96px;text-align:right;font-weight:700;font-size:16px"
+            value="${esc(b.depotHand ? b.depot : bekRechne().toFixed(2))}"></span>`
+        : `<span class="wert">CHF ${bekRechne().toFixed(2)}</span><button class="link" id="bekDepotHand">ändern</button>`}
+    </div>
+    ${ohne ? `<p class="klein" style="margin-top:8px"><span class="kenn warn" style="margin:0 6px 0 0">Achtung</span>Für ${ohne}
+      Artikel ist noch kein Depot hinterlegt. Bitte den Gesamtbetrag von Hand eintragen.</p>` : ""}`;
 }
 
 function bekView() {
   const b = S.bek;
-  if (S.bekErgebnis) return `<h1>Bekleidung MA</h1>${S.fehler ? `<p class="fehler">${esc(S.fehler)}</p>` : ""}
-    ${bekErgebnisView(S.bekErgebnis)}${bekLetzteView()}`;
+  if (S.bekErgebnis) return `<div class="bek"><h1>Bekleidung</h1>${S.fehler ? `<p class="fehler">${esc(S.fehler)}</p>` : ""}
+    ${bekErgebnisView(S.bekErgebnis)}${bekLetzteView()}</div>`;
   const fehlt = bekFehlt();
-  return `<h1>Bekleidung MA</h1>
-    <p class="klein">Herausgabe und Rückgabe im Hauptlager</p>
+  const mitArtikel = b.art && b.art !== "ohne";
+  return `<div class="bek"><h1>Bekleidung</h1>
+    <p class="klein" style="margin-bottom:14px">Herausgabe und Rückgabe im Hauptlager</p>
     ${S.fehler ? `<p class="fehler">${esc(S.fehler)}</p>` : ""}
+
     <div class="karte">
-      <label style="margin-top:0">An wen wurde es ausgehändigt? / Wer hat es zurückgebracht?</label>
-      ${b.ma ? `<div class="info" style="display:flex;align-items:center;gap:10px"><span style="flex:1"><b>${esc(b.ma.name)}</b>
+      <div class="schritt"><i>1</i>Wer?</div>
+      ${b.ma ? `<div class="bkperson"><div class="avatar">${esc((b.ma.name || "?").split(" ").map(x => x[0]).slice(0, 2).join(""))}</div>
+            <span style="flex:1;min-width:0"><b>${esc(b.ma.name)}</b>
             <span class="klein" style="display:block">Personalnummer ${esc(b.ma.personalnummer)}${
               b.ma.beekeeper ? "" : " · kein Beekeeper-Konto, es geht keine Nachricht raus"}</span></span>
           <button class="link" id="bekMaWeg">ändern</button></div>`
-        : `<input id="bekSuche" placeholder="Name oder Personalnummer" autocomplete="off">
+        : `<input id="bekSuche" placeholder="Name oder Personalnummer suchen" autocomplete="off">
            <div class="treffer" id="bekTreffer"></div>`}
-
       <label>Abteilung</label>
       <div class="reihe">${BEK_ABT.map(([k, n]) =>
         `<button class="chip${b.abt.includes(k) ? " an" : ""}" data-bekabt="${k}">${n}</button>`).join("")}</div>
-
-      <label>Art des Auftrags</label>
-      ${BEK_ART.map(([k, n]) =>
-        `<button class="wahl voll${b.art === k ? " an" : ""}" data-bekart="${k}" style="margin-bottom:6px">${n}</button>`).join("")}
     </div>
 
-    ${b.art && b.art !== "ohne" ? `<div class="karte">
-      <label style="margin-top:0">${bekRueck() ? "Was wurde zurückgebracht?" : "Was wurde entnommen?"}</label>
-      ${Object.keys(b.pos).length ? `<table class="uhpos" style="margin-bottom:10px">${Object.entries(b.pos).map(([code, m]) => `<tr>
-          <td>${esc(bekArtName(code))}<span class="klein" style="display:block">${esc(code)}</span></td>
-          <td class="re" style="white-space:nowrap">
-            <button class="link" data-bekminus="${esc(code)}">−</button>
-            <b style="display:inline-block;min-width:22px;text-align:center">${m}</b>
-            <button class="link" data-bekmehr="${esc(code)}">+</button></td></tr>`).join("")}</table>` : ""}
-      <input id="bekArtSuche" placeholder="Bekleidung suchen" value="${esc(S.bekArtSuche || "")}" autocomplete="off">
-      <div class="treffer" id="bekArtListe">${bekArtListe()}</div>
-      ${bekOhneDepot() ? `<p class="klein" style="margin-top:10px">Kostenloser Austausch, kein Depot.</p>`
-        : `<label>${bekRueck() ? "Depot-Rückvergütung (CHF)" : "Total Depot (CHF)"}</label>
-           <input id="bekDepot" inputmode="decimal" value="${b.depotHand ? esc(b.depot) : bekRechne().toFixed(2)}">
-           <p class="klein">Wird aus den Artikeln berechnet und kann überschrieben werden.</p>`}
+    <div class="karte">
+      <div class="schritt"><i>2</i>Was ist der Auftrag?</div>
+      <div class="bkgrid">${BEK_ART.map(([k, n]) =>
+        `<button class="bkwahl${b.art === k ? " an" : ""}${k === "ohne" ? " breit" : ""}" data-bekart="${k}">${n}</button>`).join("")}</div>
+    </div>
+
+    ${mitArtikel ? `<div class="karte">
+      <div class="schritt"><i>3</i>${bekRueck() ? "Was wurde zurückgebracht?" : "Was wurde entnommen?"}</div>
+      <div id="bekGewaehlt">${bekGewaehltView()}</div>
+      <input id="bekArtSuche" placeholder="Bekleidung suchen oder wählen" value="${esc(S.bekArtSuche || "")}" autocomplete="off">
+      <div class="bkliste" id="bekArtListe"${S.bekListeOffen ? "" : " hidden"}>${S.bekListeOffen ? bekArtListe() : ""}</div>
+      <button class="link" id="bekListeZu"${S.bekListeOffen ? "" : " hidden"} style="margin-top:6px">Liste schliessen</button>
+      <div id="bekDepotBox">${bekDepotView()}</div>
     </div>` : ""}
 
     <div class="karte">
-      <label style="margin-top:0">Bestätigung MA</label>
+      <div class="schritt"><i>${mitArtikel ? 4 : 3}</i>Bestätigung und Unterschrift</div>
       <p class="klein">Depot wird auf dem nächsten Lohn abgezogen und bei Austritt zurückvergütet. Bei beschädigter
         Bekleidung wird sie kostenlos ausgetauscht. Bei Verlust geht das Depot verloren.</p>
       <label style="display:flex;gap:10px;align-items:flex-start;font-weight:normal;font-size:14px;color:var(--ink)">
         <input type="checkbox" id="bekOk" style="width:auto;margin-top:3px"${b.ok ? " checked" : ""}>
         <span>Ich bestätige hiermit, dass mir die Voraussetzungen erklärt wurden und ich damit einverstanden bin.</span></label>
 
-      <label>Unterschrift MA</label>
+      <label>Unterschrift Mitarbeiter/in</label>
       <div class="sigbox"><canvas id="bekSigMa" width="600" height="180"></canvas></div>
       <button class="link" data-beksigweg="sigMa">Unterschrift löschen</button>
 
@@ -2412,11 +2500,11 @@ function bekView() {
       <div class="sigbox"><canvas id="bekSigHg" width="600" height="180"></canvas></div>
       <button class="link" data-beksigweg="sigHg">Unterschrift löschen</button>
 
-      <button class="btn voll" id="bekSenden" style="margin-top:14px"${fehlt.length || S.bekSendet ? " disabled" : ""}>${
+      <button class="btn voll" id="bekSenden" style="margin-top:16px"${fehlt.length || S.bekSendet ? " disabled" : ""}>${
         S.bekSendet ? "Wird gesendet …" : "Senden"}</button>
       <p class="klein" id="bekFehlt" style="margin-top:8px">${fehlt.length ? "Es fehlt noch: " + esc(fehlt.join(" · ")) : ""}</p>
     </div>
-    ${bekLetzteView()}`;
+    ${bekLetzteView()}</div>`;
 }
 
 function bekLetzteView() {
@@ -2469,16 +2557,37 @@ function bindBek() {
   document.querySelectorAll("[data-bekart]").forEach(k => k.onclick = () => {
     b.art = k.dataset.bekart; if (b.art === "ohne") b.pos = {}; render(); });
 
-  const bindPlus = () => document.querySelectorAll("[data-bekplus]").forEach(k => k.onclick = () => {
-    b.pos[k.dataset.bekplus] = 1; S.bekArtSuche = ""; render(); });
-  bindPlus();
-  if (el("bekArtSuche")) el("bekArtSuche").oninput = (e) => {
-    S.bekArtSuche = e.target.value; el("bekArtListe").innerHTML = bekArtListe(); bindPlus(); };
-  document.querySelectorAll("[data-bekmehr]").forEach(k => k.onclick = () => {
-    b.pos[k.dataset.bekmehr] = Math.min(50, (b.pos[k.dataset.bekmehr] || 0) + 1); render(); });
-  document.querySelectorAll("[data-bekminus]").forEach(k => k.onclick = () => {
-    const c = k.dataset.bekminus; b.pos[c] = (b.pos[c] || 0) - 1; if (b.pos[c] < 1) delete b.pos[c]; render(); });
-  if (el("bekDepot")) el("bekDepot").oninput = (e) => { b.depot = e.target.value; b.depotHand = true; };
+  // Der Artikelteil wird in Stuecken neu gezeichnet: Das Suchfeld behaelt so
+  // den Fokus und die Liste ihre Stelle.
+  const artTeil = () => {
+    if (el("bekGewaehlt")) el("bekGewaehlt").innerHTML = bekGewaehltView();
+    if (el("bekArtListe")) {
+      el("bekArtListe").hidden = !S.bekListeOffen;
+      el("bekArtListe").innerHTML = S.bekListeOffen ? bekArtListe() : "";
+    }
+    if (el("bekListeZu")) el("bekListeZu").hidden = !S.bekListeOffen;
+    if (el("bekDepotBox")) el("bekDepotBox").innerHTML = bekDepotView();
+    bindArt(); pruefen();
+  };
+  const bindArt = () => {
+    document.querySelectorAll("[data-bekplus]").forEach(k => k.onclick = () => {
+      const c = k.dataset.bekplus; b.pos[c] = Math.min(50, (b.pos[c] || 0) + 1); artTeil(); });
+    document.querySelectorAll("[data-bekmehr]").forEach(k => k.onclick = () => {
+      b.pos[k.dataset.bekmehr] = Math.min(50, (b.pos[k.dataset.bekmehr] || 0) + 1); artTeil(); });
+    document.querySelectorAll("[data-bekminus]").forEach(k => k.onclick = () => {
+      const c = k.dataset.bekminus; b.pos[c] = (b.pos[c] || 0) - 1; if (b.pos[c] < 1) delete b.pos[c]; artTeil(); });
+    if (el("bekDepot")) el("bekDepot").oninput = (e) => { b.depot = e.target.value; b.depotHand = true; };
+    if (el("bekDepotHand")) el("bekDepotHand").onclick = () => {
+      b.depotHand = true; b.depot = bekRechne().toFixed(2); artTeil();
+      if (el("bekDepot")) { el("bekDepot").focus(); el("bekDepot").select(); } };
+  };
+  bindArt();
+  if (el("bekArtSuche")) {
+    const auf = () => { if (!S.bekListeOffen) { S.bekListeOffen = true; artTeil(); } };
+    el("bekArtSuche").onfocus = auf; el("bekArtSuche").onclick = auf;
+    el("bekArtSuche").oninput = (e) => { S.bekArtSuche = e.target.value; S.bekListeOffen = true; artTeil(); };
+  }
+  if (el("bekListeZu")) el("bekListeZu").onclick = () => { S.bekListeOffen = false; artTeil(); };
   if (el("bekOk")) el("bekOk").onchange = (e) => { b.ok = e.target.checked; pruefen(); };
   if (el("bekEmail")) el("bekEmail").oninput = (e) => { b.email = e.target.value; pruefen(); };
   document.querySelectorAll("[data-bekhg]").forEach(k => k.onclick = () => {
@@ -2530,7 +2639,7 @@ function bindBek() {
         body: JSON.stringify({ id: r.id, code: S.adminCode }) });
       if (a.ok) { const j = await a.json(); r.hr = j.hr; r.kopie = j.kopie; }
     } catch (e) { console.warn("Bekleidungsmail fehlgeschlagen:", e); }
-    S.bekErgebnis = r; S.bek = bekLeer(); S.bekArtSuche = ""; S.bekSendet = false;
+    S.bekErgebnis = r; S.bek = bekLeer(); S.bekArtSuche = ""; S.bekListeOffen = false; S.bekSendet = false;
     try { const z = await DB.bekZugang(S.adminCode); S.bekLetzte = ((Array.isArray(z) ? z[0] : z) || {}).letzte || S.bekLetzte; } catch {}
     render(); window.scrollTo(0, 0);
   };
