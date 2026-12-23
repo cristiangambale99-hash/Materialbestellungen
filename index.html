@@ -797,7 +797,7 @@ const S = {
   rechnungen: [], rechnung: null, buchTab: "pruefen", buchFehler: "", buchLaden: false,
   inventarForm: false, inventar: [], invSets: [], invAusgaben: [], invSetAnzahl: {}, invSetLaedt: false, invSetMeldung: "", setOffen: "", setsGeladen: false,
   bekForm: false, bek: { ma: null, abt: [], art: "", pos: {}, depot: "", depotHand: false, ok: false,
-    sigMa: null, sigHg: null, email: "", herausgeber: "" },
+    sigMa: null, sigHg: null, email: "", herausgeber: "", hgAndere: false },
   bekArtikel: [], bekLetzte: [], bekArtSuche: "", bekErgebnis: null, bekSendet: false, invFehler: {}, invTab: "inventar", lagerBestellt: false, invAbt: "", invSuche: "", invNurWenig: false,
   uhTab: "bestellungen", uhOffen: null, uhObjekt: null, uhSuche: "",
   uhObjekte: [], uhVerrechnung: [], uhVerrErledigt: false,
@@ -2280,10 +2280,14 @@ const BEK_ART = [
   ["austausch", "Austausch der Bekleidung"], ["rueckgabe", "Rückgabe (ohne Austausch)"],
   ["kuendigung", "Rückgabe (Kündigung)"],
   ["ohne", "Mitarbeiter/in ohne Clean Service Bekleidung gearbeitet"]];
+const BEK_HERAUSGEBER = "Loris Scaramuzzo";
 const BEK_ABT = [["SPEZ", "Spezialreinigung"], ["UH", "Unterhaltsreinigung"],
                  ["PFS", "Putzfrauenservice"], ["HW", "Hauswartung"]];
 const bekLeer = () => ({ ma: null, abt: [], art: "", pos: {}, depot: "", depotHand: false,
-  ok: false, sigMa: null, sigHg: null, email: "", herausgeber: (S.bek && S.bek.herausgeber) || "" });
+  ok: false, sigMa: null, sigHg: null, email: "",
+  // Herausgeber ist im Normalfall der Lagerist; eine andere Person wird von Hand eingetragen.
+  hgAndere: !!(S.bek && S.bek.hgAndere),
+  herausgeber: (S.bek && S.bek.hgAndere && S.bek.herausgeber) || BEK_HERAUSGEBER });
 const bekArtName = (code) => ((S.bekArtikel || []).find(a => a.code === code) || {}).name || code;
 const bekRueck = () => S.bek.art === "rueckgabe" || S.bek.art === "kuendigung";
 const bekOhneDepot = () => S.bek.art === "austausch" || S.bek.art === "ohne";
@@ -2399,7 +2403,11 @@ function bekView() {
       <input id="bekEmail" type="email" inputmode="email" placeholder="name@beispiel.ch" value="${esc(b.email)}" autocomplete="off">
 
       <label>Herausgeber</label>
-      <input id="bekHg" placeholder="Vorname Name" value="${esc(b.herausgeber)}" autocomplete="off">
+      <div class="reihe">
+        <button class="chip${b.hgAndere ? "" : " an"}" data-bekhg="fest">${BEK_HERAUSGEBER}</button>
+        <button class="chip${b.hgAndere ? " an" : ""}" data-bekhg="andere">Andere Person</button></div>
+      ${b.hgAndere ? `<input id="bekHg" placeholder="Vorname Name" value="${esc(b.herausgeber)}"
+        autocomplete="off" style="margin-top:8px">` : ""}
       <label>Unterschrift Herausgeber</label>
       <div class="sigbox"><canvas id="bekSigHg" width="600" height="180"></canvas></div>
       <button class="link" data-beksigweg="sigHg">Unterschrift löschen</button>
@@ -2473,6 +2481,12 @@ function bindBek() {
   if (el("bekDepot")) el("bekDepot").oninput = (e) => { b.depot = e.target.value; b.depotHand = true; };
   if (el("bekOk")) el("bekOk").onchange = (e) => { b.ok = e.target.checked; pruefen(); };
   if (el("bekEmail")) el("bekEmail").oninput = (e) => { b.email = e.target.value; pruefen(); };
+  document.querySelectorAll("[data-bekhg]").forEach(k => k.onclick = () => {
+    const andere = k.dataset.bekhg === "andere";
+    if (andere === b.hgAndere) return;
+    // Mit der Person wechselt auch, wer unterschreibt.
+    b.hgAndere = andere; b.herausgeber = andere ? "" : BEK_HERAUSGEBER; b.sigHg = null;
+    render(); if (andere && el("bekHg")) el("bekHg").focus(); });
   if (el("bekHg")) el("bekHg").oninput = (e) => { b.herausgeber = e.target.value; pruefen(); };
 
   const unterschrift = (id, schluessel) => {
