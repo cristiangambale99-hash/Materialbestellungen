@@ -572,6 +572,8 @@ const DB = {
     rpc("set_ausgeben", { p_zugang: code, p_set: set, p_anzahl: anzahl }),
   bekZugang: (code) => rpc("bekleidung_zugang", { p_code: code }),
   bekMitarbeiter: (code, suche) => rpc("bekleidung_mitarbeiter", { p_code: code, p_suche: suche }),
+  bekSignaturSetzen: (code, signatur) =>
+    rpc("bekleidung_signatur_setzen", { p_code: code, p_signatur: signatur }),
   bekErfassen: (code, daten) => rpc("bekleidung_erfassen", { p_code: code, p_daten: daten }),
   setsListe: (code) => rpc("lager_sets_liste", { p_zugang: code }),
   setZurueck: (code, ausgabe) =>
@@ -937,7 +939,7 @@ const S = {
   inventarForm: false, inventar: [], invSets: [], invAusgaben: [], invSetAnzahl: {}, invSetLaedt: false, invSetMeldung: "", setOffen: "", setsGeladen: false,
   bekForm: false, bek: { ma: null, abt: [], art: "", pos: {}, depot: "", depotHand: false, ok: false,
     sigMa: null, sigHg: null, email: "", herausgeber: "", hgAndere: false },
-  bekArtikel: [], bekLetzte: [], bekArtSuche: "", bekListeOffen: false, bekErgebnis: null, bekSendet: false, invFehler: {}, invTab: "inventar", lagerBestellt: false, invAbt: "", invSuche: "", invNurWenig: false,
+  bekArtikel: [], bekLetzte: [], bekSignatur: null, bekArtSuche: "", bekListeOffen: false, bekErgebnis: null, bekSendet: false, invFehler: {}, invTab: "inventar", lagerBestellt: false, invAbt: "", invSuche: "", invNurWenig: false,
   uhTab: "bestellungen", uhOffen: null, uhObjekt: null, uhSuche: "",
   uhObjekte: [], uhVerrechnung: [], uhVerrErledigt: false,
   aktKunde: null,      // laufender Block (PFS)
@@ -1418,6 +1420,7 @@ function bindLogin() {
         const z = await DB.bekZugang(code);
         const zz = Array.isArray(z) ? z[0] : z;
         S.bekArtikel = (zz && zz.artikel) || []; S.bekLetzte = (zz && zz.letzte) || [];
+        S.bekSignatur = (zz && zz.signatur) || null;
         S.bek = bekLeer(); S.bekErgebnis = null; S.bekArtSuche = "";
         S.admin = true; S.adminRolle = "bekleidung"; S.adminCode = code;
         S.bekForm = false; S.fehler = "";
@@ -2424,7 +2427,9 @@ const BEK_HERAUSGEBER = "Loris Scaramuzzo";
 const BEK_ABT = [["SPEZ", "Spezialreinigung"], ["UH", "Unterhaltsreinigung"],
                  ["PFS", "Putzfrauenservice"], ["HW", "Hauswartung"]];
 const bekLeer = () => ({ ma: null, abt: [], art: "", pos: {}, depot: "", depotHand: false,
-  ok: false, sigMa: null, sigHg: null, email: "",
+  ok: false, sigMa: null, email: "",
+  // Fuer den festen Herausgeber ist die hinterlegte Unterschrift schon gesetzt.
+  sigHg: (!(S.bek && S.bek.hgAndere) && S.bekSignatur) || null,
   // Herausgeber ist im Normalfall der Lagerist; eine andere Person wird von Hand eingetragen.
   hgAndere: !!(S.bek && S.bek.hgAndere),
   herausgeber: (S.bek && S.bek.hgAndere && S.bek.herausgeber) || BEK_HERAUSGEBER });
@@ -2641,8 +2646,17 @@ function bekView() {
       ${b.hgAndere ? `<input id="bekHg" placeholder="Vorname Name" value="${esc(b.herausgeber)}"
         autocomplete="off" style="margin-top:10px">` : ""}
       <label>Unterschrift Herausgeber</label>
-      <div class="sigbox"><canvas id="bekSigHg" width="600" height="180"></canvas></div>
-      <button class="link" data-beksigweg="sigHg">Unterschrift löschen</button>
+      ${!b.hgAndere && S.bekSignatur && b.sigHg === S.bekSignatur
+        ? `<div class="sigbox" style="border-style:solid"><img src="${S.bekSignatur}" alt="Hinterlegte Unterschrift"
+              style="display:block;width:100%;height:180px;object-fit:contain"></div>
+           <p class="klein" style="margin-top:6px"><span class="kenn gruen">Hinterlegt</span> Unterschrift von ${BEK_HERAUSGEBER}</p>
+           <button class="link" data-beksigweg="sigHg">Neu unterschreiben</button>`
+        : `<div class="sigbox"><canvas id="bekSigHg" width="600" height="180"></canvas></div>
+           <div class="reihe" style="gap:16px">
+             <button class="link" data-beksigweg="sigHg">Unterschrift löschen</button>
+             ${b.hgAndere ? "" : `<button class="link" id="bekSigMerken"${b.sigHg ? "" : " hidden"}>Als Unterschrift von ${BEK_HERAUSGEBER} hinterlegen</button>`}
+             ${!b.hgAndere && S.bekSignatur ? `<button class="link" id="bekSigAlt">Hinterlegte verwenden</button>` : ""}
+           </div>`}
     </div>
 
     <p class="klein" id="bekFehlt">${fehlt.length ? "Es fehlt noch: " + esc(fehlt.join(" · ")) : ""}</p>
@@ -2742,7 +2756,8 @@ function bindBek() {
     const andere = k.dataset.bekhg === "andere";
     if (andere === b.hgAndere) return;
     // Mit der Person wechselt auch, wer unterschreibt.
-    b.hgAndere = andere; b.herausgeber = andere ? "" : BEK_HERAUSGEBER; b.sigHg = null;
+    b.hgAndere = andere; b.herausgeber = andere ? "" : BEK_HERAUSGEBER;
+    b.sigHg = andere ? null : (S.bekSignatur || null);
     render(); if (andere && el("bekHg")) el("bekHg").focus(); });
   if (el("bekHg")) el("bekHg").oninput = (e) => { b.herausgeber = e.target.value; pruefen(); };
 
@@ -2756,11 +2771,21 @@ function bindBek() {
       return { x: (p.clientX - r.left) * (c.width / r.width), y: (p.clientY - r.top) * (c.height / r.height) }; };
     const start = (e) => { e.preventDefault(); mal = true; const { x, y } = pos(e); ctx.beginPath(); ctx.moveTo(x, y); };
     const zieh = (e) => { if (!mal) return; e.preventDefault(); const { x, y } = pos(e); ctx.lineTo(x, y); ctx.stroke(); };
-    const stop = () => { if (!mal) return; mal = false; b[schluessel] = c.toDataURL("image/png"); pruefen(); };
+    const stop = () => { if (!mal) return; mal = false; b[schluessel] = c.toDataURL("image/png"); pruefen();
+      if (schluessel === "sigHg" && el("bekSigMerken")) el("bekSigMerken").hidden = false; };
     c.onmousedown = start; c.onmousemove = zieh; c.onmouseup = stop; c.onmouseleave = stop;
     c.ontouchstart = start; c.ontouchmove = zieh; c.ontouchend = stop;
   };
   unterschrift("bekSigMa", "sigMa"); unterschrift("bekSigHg", "sigHg");
+  if (el("bekSigAlt")) el("bekSigAlt").onclick = () => { b.sigHg = S.bekSignatur; render(); };
+  if (el("bekSigMerken")) el("bekSigMerken").onclick = async () => {
+    if (!b.sigHg) return;
+    S.fehler = "";
+    try { await DB.bekSignaturSetzen(S.adminCode, b.sigHg); S.bekSignatur = b.sigHg; }
+    catch (e) { S.fehler = "Die Unterschrift wurde NICHT hinterlegt. Bitte nochmals versuchen."; }
+    render();
+    const ziel = document.querySelector(S.fehler ? ".fehler" : "#bekSenden"); if (ziel) ziel.scrollIntoView({ block: "center" });
+  };
   document.querySelectorAll("[data-beksigweg]").forEach(k => k.onclick = () => { b[k.dataset.beksigweg] = null; render(); });
 
   if (el("bekSenden")) el("bekSenden").onclick = async () => {
