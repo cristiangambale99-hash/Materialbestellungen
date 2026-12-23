@@ -2527,7 +2527,8 @@ function bekGruppen(liste) {
   return [...g.values()].map(x => ({ ...x, teile: x.teile.sort((a, b) => rang(a.groesse) - rang(b.groesse)) }))
     .sort((a, b) => a.typ.localeCompare(b.typ, "de"));
 }
-const bekDepotText = (d) => Number(d) ? "Depot CHF " + Number(d).toFixed(2) : "kein Depot hinterlegt";
+// Verbrauchsmaterial wie Handschuhe hat bewusst kein Depot.
+const bekDepotText = (d) => Number(d) ? "Depot CHF " + Number(d).toFixed(2) : "ohne Depot";
 
 function bekArtListe() {
   const q = (S.bekArtSuche || "").trim().toLowerCase();
@@ -2551,7 +2552,7 @@ function bekGewaehltView() {
     return `<div class="bkzeile"><span style="flex:1;min-width:0"><b>${esc(a.name || code)}</b>
         <span class="klein" style="display:block">${esc(code)} · ${Number(a.depot)
           ? "Depot CHF " + (Number(a.depot) * m).toFixed(2)
-          : `<span class="kenn warn" style="margin:0">kein Depot hinterlegt</span>`}</span></span>
+          : "ohne Depot"}</span></span>
       <span class="bkstep"><button data-bekminus="${esc(code)}" aria-label="Weniger">−</button>
         <span>${m}</span><button data-bekmehr="${esc(code)}" aria-label="Mehr">+</button></span></div>`;
   }).join("");
@@ -2561,17 +2562,13 @@ function bekDepotView() {
   const b = S.bek;
   if (bekOhneDepot()) return `<div class="bksumme"><span style="flex:1"><b>Kein Depot</b>
     <span class="klein" style="display:block">Kostenloser Austausch</span></span><span class="wert">CHF 0.00</span></div>`;
-  const ohne = Object.keys(b.pos).filter(c => !Number(((S.bekArtikel || []).find(a => a.code === c) || {}).depot)).length;
-  const hand = b.depotHand || ohne > 0;
   return `<div class="bksumme"><span style="flex:1"><b>${bekRueck() ? "Depot-Rückvergütung" : "Total Depot"}</b>
-      <span class="klein" style="display:block">${hand ? "von Hand eingetragen" : "aus den Artikeln berechnet"}</span></span>
-      ${hand ? `<span style="display:flex;align-items:center;gap:6px"><b>CHF</b>
+      <span class="klein" style="display:block">${b.depotHand ? "von Hand eingetragen" : "aus den Artikeln berechnet"}</span></span>
+      ${b.depotHand ? `<span style="display:flex;align-items:center;gap:6px"><b>CHF</b>
           <input id="bekDepot" inputmode="decimal" style="width:96px;text-align:right;font-weight:700;font-size:16px"
-            value="${esc(b.depotHand ? b.depot : bekRechne().toFixed(2))}"></span>`
+            value="${esc(b.depot)}"></span>`
         : `<span class="wert">CHF ${bekRechne().toFixed(2)}</span><button class="link" id="bekDepotHand">ändern</button>`}
-    </div>
-    ${ohne ? `<p class="klein" style="margin-top:8px"><span class="kenn warn" style="margin:0 6px 0 0">Achtung</span>Für ${ohne}
-      Artikel ist noch kein Depot hinterlegt. Bitte den Gesamtbetrag von Hand eintragen.</p>` : ""}`;
+    </div>`;
 }
 
 function bekView() {
