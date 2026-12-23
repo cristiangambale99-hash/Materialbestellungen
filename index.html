@@ -2486,10 +2486,11 @@ const bekStatusZeile = (ok, text) =>
     ok === true ? "erledigt" : ok === false ? "offen" : "entfällt"}</span>${esc(text)}</p>`;
 
 const bekStatus = (ok, text) => `<div class="status"><span class="kenn ${ok === true ? "gruen" : ok === false ? "rot" : "grau"}">${
-  ok === true ? "Erledigt" : ok === false ? "Offen" : "Entfällt"}</span><span style="flex:1">${esc(text)}</span></div>`;
+  ok === true ? "Erledigt" : ok === false ? "Offen" : /nachgesendet/.test(text) ? "Folgt" : "Entfällt"}</span><span style="flex:1">${esc(text)}</span></div>`;
 
 function bekErgebnisView(r) {
   const bk = r.beekeeper === "gesendet" ? [true, `Nachricht vom Lager-Bot an ${r.name} gesendet.`]
+    : r.beekeeper === "wartet" ? [null, `${r.name} hat noch kein Beekeeper-Konto. Die Nachricht wird automatisch nachgesendet, sobald das Konto besteht.`]
     : r.beekeeper === "fehler" ? [false, `Beekeeper-Nachricht NICHT gesendet: ${r.beekeeper_fehler || "Fehler"}.`]
     : [null, "Beekeeper-Versand ist ausgeschaltet."];
   const hr = r.hr === "gesendet" ? [true, "Mail an die Personalabteilung gesendet."]
@@ -2630,7 +2631,7 @@ function bekView() {
             <div class="feld"><label>Name</label><div class="wert">${esc(b.ma.name)}</div></div>
             <div class="feld"><label>Personalnummer</label><div class="wert">${esc(b.ma.personalnummer)}</div></div></div>
           ${b.ma.beekeeper ? "" : `<p class="klein" style="margin-top:8px"><span class="kenn warn">Achtung</span>
-            Kein Beekeeper-Konto hinterlegt, es geht keine Nachricht raus.</p>`}
+            Noch kein Beekeeper-Konto. Die Nachricht wird nachgesendet, sobald das Konto besteht.</p>`}
           <button class="link" id="bekMaWeg">Andere Person wählen</button>`
         : `<div class="frow">
             <div class="feld"><label for="bekSuche">Name</label>
