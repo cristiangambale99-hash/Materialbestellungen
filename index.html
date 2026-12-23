@@ -2566,8 +2566,8 @@ function bekGruppen(liste) {
     } else gr.teile.push({ code: a.code, groesse: t.groesse });
   }
   const rang = (x) => { const i = BEK_GROESSEN.indexOf(x); return i >= 0 ? i : 100 + (Number(x) || 0); };
-  return [...g.values()].map(x => ({ ...x, teile: x.teile.sort((a, b) => rang(a.groesse) - rang(b.groesse)) }))
-    .sort((a, b) => a.typ.localeCompare(b.typ, "de"));
+  // Die Kleidungsstuecke bleiben in der vorgegebenen Reihenfolge, nur die Groessen werden geordnet.
+  return [...g.values()].map(x => ({ ...x, teile: x.teile.sort((a, b) => rang(a.groesse) - rang(b.groesse)) }));
 }
 // Verbrauchsmaterial wie Handschuhe hat bewusst kein Depot.
 const bekDepotText = (d) => Number(d) ? "Depot CHF " + Number(d).toFixed(2) : "ohne Depot";
