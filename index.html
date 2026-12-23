@@ -2441,7 +2441,8 @@ function bekView() {
   if (S.bekErgebnis) return `<div class="bek"><h1>Bekleidung</h1>${S.fehler ? `<p class="fehler">${esc(S.fehler)}</p>` : ""}
     ${bekErgebnisView(S.bekErgebnis)}${bekLetzteView()}</div>`;
   const fehlt = bekFehlt();
-  const mitArtikel = b.art && b.art !== "ohne";
+  // Die Bekleidung steht von Anfang an da, nicht erst nach der Wahl des Auftrags.
+  const mitArtikel = b.art !== "ohne";
   return `<div class="bek"><h1>Bekleidung</h1>
     <p class="klein" style="margin-bottom:14px">Herausgabe und Rückgabe im Hauptlager</p>
     ${S.fehler ? `<p class="fehler">${esc(S.fehler)}</p>` : ""}
@@ -2467,7 +2468,7 @@ function bekView() {
     </div>
 
     ${mitArtikel ? `<div class="karte">
-      <div class="schritt"><i>3</i>${bekRueck() ? "Was wurde zurückgebracht?" : "Was wurde entnommen?"}</div>
+      <div class="schritt"><i>3</i>${bekRueck() ? "Was wurde zurückgebracht?" : b.art ? "Was wurde entnommen?" : "Welche Bekleidung?"}</div>
       <div id="bekGewaehlt">${bekGewaehltView()}</div>
       <input id="bekArtSuche" placeholder="Bekleidung suchen oder wählen" value="${esc(S.bekArtSuche || "")}" autocomplete="off">
       <div class="bkliste" id="bekArtListe"${S.bekListeOffen ? "" : " hidden"}>${S.bekListeOffen ? bekArtListe() : ""}</div>
