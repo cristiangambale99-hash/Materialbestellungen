@@ -12,6 +12,8 @@
 //   MAIL_PERSONAL    Adresse der Personalabteilung. Fehlt sie, geht keine Mail
 //                    ans Personal und die App meldet das.
 
+import { erstelleBekleidungPdf } from "../lib/bekleidung-pdf.js";
+
 const DB_URL = process.env.SUPABASE_URL || "https://yjnkaeplhxcsubwqpqkz.supabase.co";
 const DB_KEY = process.env.SUPABASE_KEY || "sb_publishable_xm6JyL6wcaQ2A0ZacM4JMg_U_dNCOME";
 
@@ -83,7 +85,7 @@ function text(d, anPersonal) {
     "",
     `Depot: ${chf(d.depot)}`,
     "",
-    "Beide Unterschriften sind in der Materialbestellung hinterlegt.",
+    "Der unterschriebene Beleg liegt als PDF bei.",
     "",
     "Clean Service Scaramuzzo AG, Hauptlager",
   ].join("\n");
@@ -103,7 +105,7 @@ function html(d, anPersonal) {
     ${pos ? `<p style="font-size:14px;margin:16px 0 4px"><b>Bekleidung</b></p>
       <table cellpadding="0" cellspacing="0" style="border-collapse:collapse;min-width:300px">${pos}</table>` : ""}
     <p style="font-size:15px;margin-top:16px"><b>Depot: ${esc(chf(d.depot))}</b></p>
-    <p style="font-size:13px;color:#5b6b73">Beide Unterschriften sind in der Materialbestellung hinterlegt.</p>
+    <p style="font-size:13px;color:#5b6b73">Der unterschriebene Beleg liegt als PDF bei.</p>
     <p style="font-size:13px;color:#5b6b73">Clean Service Scaramuzzo AG, Hauptlager</p>
   </div>`;
 }
@@ -134,26 +136,34 @@ export default async function handler(req, res) {
     catch (e) { return res.status(403).json({ fehler: "Kein Zugriff" }); }
     if (!d || !d.nummer) return res.status(404).json({ fehler: "Ausgabe nicht gefunden" });
 
+    // Der unterschriebene Beleg geht als Anhang mit. Laesst er sich nicht
+    // erzeugen, geht die Mail trotzdem raus, damit der Depot-Abzug ankommt.
+    let anhang;
+    try {
+      const pdf = await erstelleBekleidungPdf(d);
+      anhang = [{ filename: `Bekleidung_${d.nummer}.pdf`, content: pdf.toString("base64") }];
+    } catch (e) { console.warn("Beleg nicht erzeugbar:", e && e.message); }
+
     const betreff = `Bekleidung ${d.nummer}: ${ART[d.art] || d.art}, ${d.name} (${d.personalnummer})`;
 
     let hr = "adresse_fehlt";
     if (PERSONAL.length) {
       hr = await senden(KEY, { from: FROM, to: PERSONAL, subject: betreff,
-        text: text(d, true), html: html(d, true) }) ? "gesendet" : "fehler";
+        text: text(d, true), html: html(d, true), ...(anhang ? { attachments: anhang } : {}) }) ? "gesendet" : "fehler";
     }
 
     let kopie = null;
     if (d.email) {
       kopie = !gueltig(d.email) ? "adresse_ungueltig"
         : await senden(KEY, { from: FROM, to: [d.email], subject: `Deine Bekleidung von Clean Service (${d.nummer})`,
-            text: text(d, false), html: html(d, false) }) ? "gesendet" : "fehler";
+            text: text(d, false), html: html(d, false), ...(anhang ? { attachments: anhang } : {}) }) ? "gesendet" : "fehler";
     }
 
     try { await rpc("bekleidung_mail_status", { p_code: String(code), p_id: Number(id), p_hr: hr, p_kopie: kopie }); }
     catch (e) { console.warn("Mailstatus nicht gespeichert:", e && e.message); }
 
     console.log("Bekleidungsmail", d.nummer, "Personal:", hr, "Kopie:", kopie || "keine");
-    return res.status(200).json({ ok: true, hr, kopie });
+    return res.status(200).json({ ok: true, hr, kopie, beleg: !!anhang });
   } catch (e) {
     console.error(e);
     return res.status(500).json({ fehler: String(e?.message || e) });
