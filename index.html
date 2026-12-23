@@ -431,6 +431,9 @@ const DB = {
   lagerZugang: (code) => rpc("lager_zugang_v3", { code }),
   setAusgeben: (code, set, anzahl) =>
     rpc("set_ausgeben", { p_zugang: code, p_set: set, p_anzahl: anzahl }),
+  bekZugang: (code) => rpc("bekleidung_zugang", { p_code: code }),
+  bekMitarbeiter: (code, suche) => rpc("bekleidung_mitarbeiter", { p_code: code, p_suche: suche }),
+  bekErfassen: (code, daten) => rpc("bekleidung_erfassen", { p_code: code, p_daten: daten }),
   setsListe: (code) => rpc("lager_sets_liste", { p_zugang: code }),
   setZurueck: (code, ausgabe) =>
     rpc("set_ausgabe_zurueck", { p_zugang: code, p_ausgabe: ausgabe }),
@@ -792,7 +795,10 @@ const S = {
   adminPosOffen: {},   // je Bestellung: Positionsliste aufgeklappt?
   aus: { von: "", bis: "", suche: "", status: "", kat: "" }, ausListe: [], ausAbt: "UH",
   rechnungen: [], rechnung: null, buchTab: "pruefen", buchFehler: "", buchLaden: false,
-  inventarForm: false, inventar: [], invSets: [], invAusgaben: [], invSetAnzahl: {}, invSetLaedt: false, invSetMeldung: "", setOffen: "", setsGeladen: false, invFehler: {}, invTab: "inventar", lagerBestellt: false, invAbt: "", invSuche: "", invNurWenig: false,
+  inventarForm: false, inventar: [], invSets: [], invAusgaben: [], invSetAnzahl: {}, invSetLaedt: false, invSetMeldung: "", setOffen: "", setsGeladen: false,
+  bekForm: false, bek: { ma: null, abt: [], art: "", pos: {}, depot: "", depotHand: false, ok: false,
+    sigMa: null, sigHg: null, email: "", herausgeber: "" },
+  bekArtikel: [], bekLetzte: [], bekArtSuche: "", bekErgebnis: null, bekSendet: false, invFehler: {}, invTab: "inventar", lagerBestellt: false, invAbt: "", invSuche: "", invNurWenig: false,
   uhTab: "bestellungen", uhOffen: null, uhObjekt: null, uhSuche: "",
   uhObjekte: [], uhVerrechnung: [], uhVerrErledigt: false,
   aktKunde: null,      // laufender Block (PFS)
@@ -1022,7 +1028,9 @@ function render() {
 
 function kopf() {
   const rechts = S.admin
-    ? (S.adminRolle === "inventar"
+    ? (S.adminRolle === "bekleidung"
+      ? `<div class="ident"><b>Hauptlager</b><span>Bekleidung</span></div>`
+      : S.adminRolle === "inventar"
       ? `<div class="ident"><b>Hauptlager</b><span>${
           S.invTab === "bestellen" ? "Bestellen" : "Inventar"}</span></div>`
       : `<div class="ident"><b>${t("adminTitelDash")}</b><span>${t("adminHinweis")}</span></div>`)
@@ -1168,6 +1176,16 @@ function loginView() {
            : `<p class="fehler">${t("keineAbteilung")}</p>`}
          <button class="btn ghost voll" id="abbrechen">${t("abbrechen")}</button>
        </div>`
+    : S.bekForm
+    ? `<div class="karte">
+         <h1>Bekleidung</h1>
+         <p class="klein">Herausgabe und Rückgabe · Zugang mit dem Code</p>
+         <label>${t("adminCode")}</label>
+         <input type="password" id="bekCode" placeholder="${t("adminCodePh")}" autocomplete="off">
+         ${S.fehler ? `<p class="fehler">${esc(S.fehler)}</p>` : ""}
+         <button class="btn voll" id="bekGo">${t("zugreifen")}</button>
+       </div>
+       <p class="mitte"><a href="#" id="zurLogin3">${t("zurueckLogin")}</a></p>`
     : S.inventarForm
     ? `<div class="karte">
          <h1>Hauptlager</h1>
@@ -1224,6 +1242,8 @@ function bindLogin() {
     if (!pnr) return;
     // Die 1 ist keine Person, sondern das Hauptlager; dort folgt ein Code.
     if (pnr === "1") { S.inventarForm = true; S.fehler = ""; render(); return; }
+    // Die 800 steht fuer die Bekleidung; auch dort folgt ein Code.
+    if (pnr === "800") { S.bekForm = true; S.fehler = ""; render(); return; }
     S.fehler = ""; 
     try {
       const r = await DB.mitarbeiter(pnr);
@@ -1247,6 +1267,25 @@ function bindLogin() {
   if (el("loginGo")) {
     el("loginGo").onclick = go;
     el("pnr").onkeydown = (e) => { if (e.key === "Enter") go(); };
+  }
+  if (el("zurLogin3")) el("zurLogin3").onclick = (e) => {
+    e.preventDefault(); S.bekForm = false; S.fehler = ""; render(); };
+  if (el("bekGo")) {
+    const bgo = async () => {
+      const code = el("bekCode").value.trim();
+      S.laden = true;
+      try {
+        const z = await DB.bekZugang(code);
+        const zz = Array.isArray(z) ? z[0] : z;
+        S.bekArtikel = (zz && zz.artikel) || []; S.bekLetzte = (zz && zz.letzte) || [];
+        S.bek = bekLeer(); S.bekErgebnis = null; S.bekArtSuche = "";
+        S.admin = true; S.adminRolle = "bekleidung"; S.adminCode = code;
+        S.bekForm = false; S.fehler = "";
+      } catch { S.fehler = t("adminFehler"); }
+      S.laden = false; render();
+    };
+    el("bekGo").onclick = bgo;
+    el("bekCode").onkeydown = (e) => { if (e.key === "Enter") bgo(); };
   }
   if (el("zurLogin2")) el("zurLogin2").onclick = (e) => {
     e.preventDefault(); S.inventarForm = false; S.fehler = ""; render(); };
@@ -2233,7 +2272,258 @@ function bindInventar() {
   });
 }
 
+// ---------------------------------------------------------------------------
+// Bekleidung: Herausgabe und Rueckgabe im Hauptlager (Anmeldung mit 800 + Code)
+// ---------------------------------------------------------------------------
+const BEK_ART = [
+  ["neu", "Neue Bekleidung"], ["verlust", "Verlust der Bekleidung"],
+  ["austausch", "Austausch der Bekleidung"], ["rueckgabe", "Rückgabe (ohne Austausch)"],
+  ["kuendigung", "Rückgabe (Kündigung)"],
+  ["ohne", "Mitarbeiter/in ohne Clean Service Bekleidung gearbeitet"]];
+const BEK_ABT = [["SPEZ", "Spezialreinigung"], ["UH", "Unterhaltsreinigung"],
+                 ["PFS", "Putzfrauenservice"], ["HW", "Hauswartung"]];
+const bekLeer = () => ({ ma: null, abt: [], art: "", pos: {}, depot: "", depotHand: false,
+  ok: false, sigMa: null, sigHg: null, email: "", herausgeber: (S.bek && S.bek.herausgeber) || "" });
+const bekArtName = (code) => ((S.bekArtikel || []).find(a => a.code === code) || {}).name || code;
+const bekRueck = () => S.bek.art === "rueckgabe" || S.bek.art === "kuendigung";
+const bekOhneDepot = () => S.bek.art === "austausch" || S.bek.art === "ohne";
+const bekRechne = () => Object.entries(S.bek.pos).reduce((n, [code, m]) =>
+  n + (Number(((S.bekArtikel || []).find(a => a.code === code) || {}).depot) || 0) * m, 0);
+const bekDepot = () => bekOhneDepot() ? 0
+  : S.bek.depotHand ? Math.max(0, Number(String(S.bek.depot).replace(",", ".")) || 0) : bekRechne();
+const bekMailOk = (a) => !a || /^[^@\s]+@[^@\s.]+\.[^@\s]+$/.test(a);
+function bekFehlt() {
+  const b = S.bek, f = [];
+  if (!b.ma) f.push("Mitarbeiter/in wählen");
+  if (!b.abt.length) f.push("Abteilung wählen");
+  if (!b.art) f.push("Art des Auftrags wählen");
+  if (b.art && b.art !== "ohne" && !Object.keys(b.pos).length) f.push("Bekleidung wählen");
+  if (!b.ok) f.push("Bestätigung ankreuzen");
+  if (!b.sigMa) f.push("Unterschrift Mitarbeiter/in");
+  if (!bekMailOk(b.email.trim())) f.push("E-Mail-Adresse prüfen");
+  if (!b.herausgeber.trim()) f.push("Name Herausgeber");
+  if (!b.sigHg) f.push("Unterschrift Herausgeber");
+  return f;
+}
+const bekStatusZeile = (ok, text) =>
+  `<p style="margin:6px 0"><span class="kenn ${ok === true ? "gruen" : ok === false ? "rot" : "grau"}" style="margin:0 8px 0 0">${
+    ok === true ? "erledigt" : ok === false ? "offen" : "entfällt"}</span>${esc(text)}</p>`;
+
+function bekErgebnisView(r) {
+  const bk = r.beekeeper === "gesendet" ? [true, `Nachricht vom Lager-Bot an ${r.name} gesendet.`]
+    : r.beekeeper === "fehler" ? [false, `Beekeeper-Nachricht NICHT gesendet: ${r.beekeeper_fehler || "Fehler"}.`]
+    : [null, "Beekeeper-Versand ist ausgeschaltet."];
+  const hr = r.hr === "gesendet" ? [true, "Mail an die Personalabteilung gesendet."]
+    : r.hr === "adresse_fehlt" ? [false, "Mail ans Personal NICHT gesendet: Die Adresse der Personalabteilung ist noch nicht hinterlegt."]
+    : [false, "Mail ans Personal NICHT gesendet. Bitte das Personal direkt informieren."];
+  const kopie = !r.email ? null
+    : r.kopie === "gesendet" ? [true, `Kopie an ${r.email} gesendet.`] : [false, `Kopie an ${r.email} NICHT gesendet.`];
+  return `<div class="karte" id="bekErgebnis">
+    <h2 style="margin:0 0 4px">${esc(r.nummer)} erfasst</h2>
+    <p class="klein">${esc(r.name)} · ${esc((BEK_ART.find(a => a[0] === r.art) || [])[1] || r.art)} · Depot CHF ${Number(r.depot || 0).toFixed(2)}</p>
+    ${bekStatusZeile(r.lager ? true : null, r.lager ? "Vom Bekleidungslager abgezogen." : "Lagerbestand bleibt unverändert.")}
+    ${bekStatusZeile(bk[0], bk[1])}
+    ${bekStatusZeile(hr[0], hr[1])}
+    ${kopie ? bekStatusZeile(kopie[0], kopie[1]) : ""}
+    <button class="btn voll" id="bekNeu" style="margin-top:12px">Nächste Erfassung</button>
+  </div>`;
+}
+
+function bekArtListe() {
+  const q = (S.bekArtSuche || "").trim().toLowerCase();
+  const liste = (S.bekArtikel || []).filter(a => !S.bek.pos[a.code]
+    && (!q || a.name.toLowerCase().includes(q) || a.code.includes(q)));
+  if (!q) return `<p class="klein">${liste.length} Artikel. Tippe ein paar Buchstaben, zum Beispiel «Pullover» oder «Hose».</p>`;
+  if (!liste.length) return `<p class="klein">Kein Artikel gefunden.</p>`;
+  return liste.slice(0, 12).map(a => `<button class="eintrag" data-bekplus="${esc(a.code)}">
+      <span style="flex:1"><b>${esc(a.name)}</b><span class="klein">${esc(a.code)}${
+        Number(a.depot) ? " · Depot CHF " + Number(a.depot).toFixed(2) : ""}</span></span><span>+</span></button>`).join("")
+    + (liste.length > 12 ? `<p class="klein">${liste.length - 12} weitere, bitte genauer suchen.</p>` : "");
+}
+
+function bekView() {
+  const b = S.bek;
+  if (S.bekErgebnis) return `<h1>Bekleidung MA</h1>${S.fehler ? `<p class="fehler">${esc(S.fehler)}</p>` : ""}
+    ${bekErgebnisView(S.bekErgebnis)}${bekLetzteView()}`;
+  const fehlt = bekFehlt();
+  return `<h1>Bekleidung MA</h1>
+    <p class="klein">Herausgabe und Rückgabe im Hauptlager</p>
+    ${S.fehler ? `<p class="fehler">${esc(S.fehler)}</p>` : ""}
+    <div class="karte">
+      <label style="margin-top:0">An wen wurde es ausgehändigt? / Wer hat es zurückgebracht?</label>
+      ${b.ma ? `<div class="info" style="display:flex;align-items:center;gap:10px"><span style="flex:1"><b>${esc(b.ma.name)}</b>
+            <span class="klein" style="display:block">Personalnummer ${esc(b.ma.personalnummer)}${
+              b.ma.beekeeper ? "" : " · kein Beekeeper-Konto, es geht keine Nachricht raus"}</span></span>
+          <button class="link" id="bekMaWeg">ändern</button></div>`
+        : `<input id="bekSuche" placeholder="Name oder Personalnummer" autocomplete="off">
+           <div class="treffer" id="bekTreffer"></div>`}
+
+      <label>Abteilung</label>
+      <div class="reihe">${BEK_ABT.map(([k, n]) =>
+        `<button class="chip${b.abt.includes(k) ? " an" : ""}" data-bekabt="${k}">${n}</button>`).join("")}</div>
+
+      <label>Art des Auftrags</label>
+      ${BEK_ART.map(([k, n]) =>
+        `<button class="wahl voll${b.art === k ? " an" : ""}" data-bekart="${k}" style="margin-bottom:6px">${n}</button>`).join("")}
+    </div>
+
+    ${b.art && b.art !== "ohne" ? `<div class="karte">
+      <label style="margin-top:0">${bekRueck() ? "Was wurde zurückgebracht?" : "Was wurde entnommen?"}</label>
+      ${Object.keys(b.pos).length ? `<table class="uhpos" style="margin-bottom:10px">${Object.entries(b.pos).map(([code, m]) => `<tr>
+          <td>${esc(bekArtName(code))}<span class="klein" style="display:block">${esc(code)}</span></td>
+          <td class="re" style="white-space:nowrap">
+            <button class="link" data-bekminus="${esc(code)}">−</button>
+            <b style="display:inline-block;min-width:22px;text-align:center">${m}</b>
+            <button class="link" data-bekmehr="${esc(code)}">+</button></td></tr>`).join("")}</table>` : ""}
+      <input id="bekArtSuche" placeholder="Bekleidung suchen" value="${esc(S.bekArtSuche || "")}" autocomplete="off">
+      <div class="treffer" id="bekArtListe">${bekArtListe()}</div>
+      ${bekOhneDepot() ? `<p class="klein" style="margin-top:10px">Kostenloser Austausch, kein Depot.</p>`
+        : `<label>${bekRueck() ? "Depot-Rückvergütung (CHF)" : "Total Depot (CHF)"}</label>
+           <input id="bekDepot" inputmode="decimal" value="${b.depotHand ? esc(b.depot) : bekRechne().toFixed(2)}">
+           <p class="klein">Wird aus den Artikeln berechnet und kann überschrieben werden.</p>`}
+    </div>` : ""}
+
+    <div class="karte">
+      <label style="margin-top:0">Bestätigung MA</label>
+      <p class="klein">Depot wird auf dem nächsten Lohn abgezogen und bei Austritt zurückvergütet. Bei beschädigter
+        Bekleidung wird sie kostenlos ausgetauscht. Bei Verlust geht das Depot verloren.</p>
+      <label style="display:flex;gap:10px;align-items:flex-start;font-weight:normal;font-size:14px;color:var(--ink)">
+        <input type="checkbox" id="bekOk" style="width:auto;margin-top:3px"${b.ok ? " checked" : ""}>
+        <span>Ich bestätige hiermit, dass mir die Voraussetzungen erklärt wurden und ich damit einverstanden bin.</span></label>
+
+      <label>Unterschrift MA</label>
+      <div class="sigbox"><canvas id="bekSigMa" width="600" height="180"></canvas></div>
+      <button class="link" data-beksigweg="sigMa">Unterschrift löschen</button>
+
+      <label>E-Mail (falls Kopie erwünscht)</label>
+      <input id="bekEmail" type="email" inputmode="email" placeholder="name@beispiel.ch" value="${esc(b.email)}" autocomplete="off">
+
+      <label>Herausgeber</label>
+      <input id="bekHg" placeholder="Vorname Name" value="${esc(b.herausgeber)}" autocomplete="off">
+      <label>Unterschrift Herausgeber</label>
+      <div class="sigbox"><canvas id="bekSigHg" width="600" height="180"></canvas></div>
+      <button class="link" data-beksigweg="sigHg">Unterschrift löschen</button>
+
+      <button class="btn voll" id="bekSenden" style="margin-top:14px"${fehlt.length || S.bekSendet ? " disabled" : ""}>${
+        S.bekSendet ? "Wird gesendet …" : "Senden"}</button>
+      <p class="klein" id="bekFehlt" style="margin-top:8px">${fehlt.length ? "Es fehlt noch: " + esc(fehlt.join(" · ")) : ""}</p>
+    </div>
+    ${bekLetzteView()}`;
+}
+
+function bekLetzteView() {
+  if (!(S.bekLetzte || []).length) return "";
+  return `<div class="karte"><label style="margin-top:0">Letzte Erfassungen</label>
+    ${S.bekLetzte.map(g => `<p class="klein" style="margin:6px 0"><b>${esc(g.nummer)}</b> · ${zeitKurz(g.zeit)} · ${esc(g.name)}
+      · ${esc((BEK_ART.find(a => a[0] === g.art) || [])[1] || g.art)} · CHF ${Number(g.depot || 0).toFixed(2)}
+      ${g.hr === "gesendet" ? "" : `<span class="kenn rot">Personal nicht informiert</span>`}</p>`).join("")}</div>`;
+}
+
+function bindBek() {
+  const b = S.bek;
+  const pruefen = () => {
+    const f = bekFehlt();
+    if (el("bekSenden")) el("bekSenden").disabled = !!f.length || S.bekSendet;
+    if (el("bekFehlt")) el("bekFehlt").textContent = f.length ? "Es fehlt noch: " + f.join(" · ") : "";
+  };
+  if (el("bekNeu")) el("bekNeu").onclick = () => { S.bekErgebnis = null; S.fehler = ""; render(); window.scrollTo(0, 0); };
+
+  // Mitarbeitende suchen: nur die Trefferliste wird neu gezeichnet, damit das
+  // Feld beim Tippen den Fokus behaelt.
+  if (el("bekSuche")) {
+    let uhr = null, lauf = 0;
+    const zeig = (r) => {
+      const box = el("bekTreffer"); if (!box) return;
+      box.innerHTML = r.length ? r.map(m => `<button class="eintrag" data-bekma="${esc(m.personalnummer)}">
+          <span><b>${esc(m.name)}</b><span class="klein">Personalnummer ${esc(m.personalnummer)}</span></span></button>`).join("")
+        : `<p class="klein">Niemand gefunden.</p>`;
+      box.querySelectorAll("[data-bekma]").forEach(k => k.onclick = () => {
+        const m = r.find(x => String(x.personalnummer) === k.dataset.bekma); if (!m) return;
+        b.ma = m;
+        if (!b.abt.length) b.abt = (m.abteilungen || []).filter(a => BEK_ABT.some(x => x[0] === a));
+        render();
+      });
+    };
+    el("bekSuche").oninput = (e) => {
+      const q = e.target.value.trim(); clearTimeout(uhr);
+      if (q.length < 2) { el("bekTreffer").innerHTML = ""; return; }
+      uhr = setTimeout(async () => {
+        const meins = ++lauf;
+        try { const r = await DB.bekMitarbeiter(S.adminCode, q); if (meins === lauf) zeig(Array.isArray(r) ? r : []); }
+        catch { if (meins === lauf && el("bekTreffer")) el("bekTreffer").innerHTML = `<p class="fehler">Suche nicht möglich.</p>`; }
+      }, 250);
+    };
+  }
+  if (el("bekMaWeg")) el("bekMaWeg").onclick = () => { b.ma = null; render(); };
+  document.querySelectorAll("[data-bekabt]").forEach(k => k.onclick = () => {
+    const a = k.dataset.bekabt;
+    b.abt = b.abt.includes(a) ? b.abt.filter(x => x !== a) : b.abt.concat([a]); render(); });
+  document.querySelectorAll("[data-bekart]").forEach(k => k.onclick = () => {
+    b.art = k.dataset.bekart; if (b.art === "ohne") b.pos = {}; render(); });
+
+  const bindPlus = () => document.querySelectorAll("[data-bekplus]").forEach(k => k.onclick = () => {
+    b.pos[k.dataset.bekplus] = 1; S.bekArtSuche = ""; render(); });
+  bindPlus();
+  if (el("bekArtSuche")) el("bekArtSuche").oninput = (e) => {
+    S.bekArtSuche = e.target.value; el("bekArtListe").innerHTML = bekArtListe(); bindPlus(); };
+  document.querySelectorAll("[data-bekmehr]").forEach(k => k.onclick = () => {
+    b.pos[k.dataset.bekmehr] = Math.min(50, (b.pos[k.dataset.bekmehr] || 0) + 1); render(); });
+  document.querySelectorAll("[data-bekminus]").forEach(k => k.onclick = () => {
+    const c = k.dataset.bekminus; b.pos[c] = (b.pos[c] || 0) - 1; if (b.pos[c] < 1) delete b.pos[c]; render(); });
+  if (el("bekDepot")) el("bekDepot").oninput = (e) => { b.depot = e.target.value; b.depotHand = true; };
+  if (el("bekOk")) el("bekOk").onchange = (e) => { b.ok = e.target.checked; pruefen(); };
+  if (el("bekEmail")) el("bekEmail").oninput = (e) => { b.email = e.target.value; pruefen(); };
+  if (el("bekHg")) el("bekHg").oninput = (e) => { b.herausgeber = e.target.value; pruefen(); };
+
+  const unterschrift = (id, schluessel) => {
+    const c = el(id); if (!c) return;
+    const ctx = c.getContext("2d");
+    ctx.lineWidth = 2.5; ctx.lineCap = "round"; ctx.strokeStyle = "#1b2b32";
+    if (b[schluessel]) { const im = new Image(); im.onload = () => ctx.drawImage(im, 0, 0); im.src = b[schluessel]; }
+    let mal = false;
+    const pos = (e) => { const r = c.getBoundingClientRect(); const p = e.touches ? e.touches[0] : e;
+      return { x: (p.clientX - r.left) * (c.width / r.width), y: (p.clientY - r.top) * (c.height / r.height) }; };
+    const start = (e) => { e.preventDefault(); mal = true; const { x, y } = pos(e); ctx.beginPath(); ctx.moveTo(x, y); };
+    const zieh = (e) => { if (!mal) return; e.preventDefault(); const { x, y } = pos(e); ctx.lineTo(x, y); ctx.stroke(); };
+    const stop = () => { if (!mal) return; mal = false; b[schluessel] = c.toDataURL("image/png"); pruefen(); };
+    c.onmousedown = start; c.onmousemove = zieh; c.onmouseup = stop; c.onmouseleave = stop;
+    c.ontouchstart = start; c.ontouchmove = zieh; c.ontouchend = stop;
+  };
+  unterschrift("bekSigMa", "sigMa"); unterschrift("bekSigHg", "sigHg");
+  document.querySelectorAll("[data-beksigweg]").forEach(k => k.onclick = () => { b[k.dataset.beksigweg] = null; render(); });
+
+  if (el("bekSenden")) el("bekSenden").onclick = async () => {
+    if (S.bekSendet || bekFehlt().length) return;
+    S.bekSendet = true; S.fehler = ""; render();
+    let r = null;
+    try {
+      const z = await DB.bekErfassen(S.adminCode, {
+        personalnummer: b.ma.personalnummer, abteilungen: b.abt, art: b.art,
+        positionen: Object.entries(b.pos).map(([code, menge]) => ({ code, menge })),
+        depot_total: bekDepot(), email: b.email.trim(), herausgeber: b.herausgeber.trim(),
+        signatur_ma: b.sigMa, signatur_herausgeber: b.sigHg });
+      r = Array.isArray(z) ? z[0] : z;
+    } catch (e) {
+      S.bekSendet = false;
+      S.fehler = "Die Erfassung wurde NICHT gespeichert. Bitte nochmals auf «Senden» drücken.";
+      render(); return;
+    }
+    // Gespeichert ist es jetzt. Die Mail folgt; scheitert sie, steht das im Ergebnis.
+    r.email = b.email.trim(); r.hr = "fehler"; r.kopie = r.email ? "fehler" : null;
+    try {
+      const a = await fetch("/api/bekleidung-mail", { method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id: r.id, code: S.adminCode }) });
+      if (a.ok) { const j = await a.json(); r.hr = j.hr; r.kopie = j.kopie; }
+    } catch (e) { console.warn("Bekleidungsmail fehlgeschlagen:", e); }
+    S.bekErgebnis = r; S.bek = bekLeer(); S.bekArtSuche = ""; S.bekSendet = false;
+    try { const z = await DB.bekZugang(S.adminCode); S.bekLetzte = ((Array.isArray(z) ? z[0] : z) || {}).letzte || S.bekLetzte; } catch {}
+    render(); window.scrollTo(0, 0);
+  };
+}
+
 function adminView() {
+  if (S.adminRolle === "bekleidung") return bekView();
   if (S.adminRolle === "inventar") return invAdminView();
   if (S.adminRolle === "buchhaltung") return buchAdminView();
   if (S.adminRolle === "uh") return uhAdminView();
@@ -3127,7 +3417,7 @@ function alleP() {
 
 function bindGemeinsam() {
   el("lang").onchange = (e) => { S.lang = e.target.value; localStorage.setItem("matbest_lang", S.lang); render(); };
-  el("logout").onclick = () => { S.user=null; S.admin=false; S.pendingUser=null; S.adminForm=false; reset(); render(); };
+  el("logout").onclick = () => { S.user=null; S.admin=false; S.pendingUser=null; S.adminForm=false; S.bekForm=false; S.adminRolle="lager"; reset(); render(); };
 }
 
 function bindMitarbeiter() {
@@ -3770,6 +4060,7 @@ function bindBuch() {
 // --- Admin -----------------------------------------------------------------
 function bindAdmin() {
   bindGemeinsam();
+  if (S.adminRolle === "bekleidung") return bindBek();
   if (S.adminRolle === "inventar") return bindInventar();
   el("refresh").onclick = async () => {
     try { S.adminDaten = await DB.adminListe(S.adminCode); } catch { S.fehler = t("ladefehler"); }
