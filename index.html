@@ -512,6 +512,7 @@ details summary{cursor:pointer;font-size:12px;color:var(--tuerkis-d);font-weight
 .avatar{width:52px;height:52px;border-radius:50%;background:var(--tuerkis-l);color:var(--tuerkis-d);
   font-size:19px;font-weight:bold;display:flex;align-items:center;justify-content:center;margin:0 auto 12px}
 .gross{font-size:18px;font-weight:bold;margin:4px 0}
+.einzwahl{margin-top:6px;gap:6px}.einzwahl .chip{font-size:12.5px;padding:5px 10px;min-height:32px}
 </style>
 </head>
 <body>
@@ -691,6 +692,7 @@ const T = {
     wegObjektWas: "Material für einen Kunden", wegObjektWohin: "Lieferung direkt aufs Objekt",
     wegFahrzeugWas: "Material für dein Fahrzeug", wegFahrzeugWohin: "Abholung im Magazin, das Hauptlager rüstet",
     bedarfFrage: "Wann brauchst du das Material?",
+    einzKarton: "Karton", einzEinzeln: "Einzeln",
     entnFrage: "Hast du das Material bereits selbst aus dem Lager genommen?",
     entnNein: "Nein, bitte vorbereiten", entnJa: "Ja, bereits entnommen",
     entnGrund: "Warum hast du es bereits entnommen?",
@@ -763,6 +765,7 @@ const T = {
     wegObjektWas: "Material para un cliente", wegObjektWohin: "Entrega directa al objeto",
     wegFahrzeugWas: "Material para tu vehículo", wegFahrzeugWohin: "Recogida en el almacén, lo prepara el almacén central",
     bedarfFrage: "¿Para cuándo necesitas el material?",
+    einzKarton: "Caja", einzEinzeln: "Suelto",
     entnFrage: "¿Ya has cogido tú mismo el material del almacén?",
     entnNein: "No, por favor preparar", entnJa: "Sí, ya retirado",
     entnGrund: "¿Por qué ya lo has retirado?",
@@ -835,6 +838,7 @@ const T = {
     wegObjektWas: "Material para um cliente", wegObjektWohin: "Entrega directa no objeto",
     wegFahrzeugWas: "Material para o teu veículo", wegFahrzeugWohin: "Levantamento no armazém, preparado pelo armazém central",
     bedarfFrage: "Para quando precisas do material?",
+    einzKarton: "Caixa", einzEinzeln: "Avulso",
     entnFrage: "Já retiraste tu mesmo o material do armazém?",
     entnNein: "Não, por favor preparar", entnJa: "Sim, já retirado",
     entnGrund: "Porque já o retiraste?",
@@ -907,6 +911,7 @@ const T = {
     wegObjektWas: "Materiale per un cliente", wegObjektWohin: "Consegna diretta all'oggetto",
     wegFahrzeugWas: "Materiale per il tuo veicolo", wegFahrzeugWohin: "Ritiro in magazzino, prepara il magazzino centrale",
     bedarfFrage: "Per quando ti serve il materiale?",
+    einzKarton: "Cartone", einzEinzeln: "Singolo",
     entnFrage: "Hai già preso tu il materiale dal magazzino?",
     entnNein: "No, da preparare", entnJa: "Sì, già prelevato",
     entnGrund: "Perché l'hai già prelevato?",
@@ -1140,9 +1145,26 @@ function uhPruefung(objektnummer, positionen, bestellt) {
 const nrZeig = (code) => /^\d{3}-[\d.]+$/.test(String(code || ""))
   || /^[\d][\d.\-\/]*$/.test(String(code || "")) ? String(code) : "";
 
+// Viele Artikel fuehren die Packung im Namen, etwa "(12 Flaschen)". Wer ueber
+// das Hauptlager bestellt, darf statt der Packung auch einzelne Stuecke
+// verlangen: das Lager hat offene Kartons, Webstar liefert nur ganze.
+const PACK_RE = /\s*\((\d+)\s*(Flaschen|Stk\.?|Rollen|Packungen)\)/i;
+const PACK_EINZAHL = { flaschen: "Flasche", stk: "Stück", rollen: "Rolle", packungen: "Packung" };
+const packInfo = (name) => {
+  const m = PACK_RE.exec(String(name || ""));
+  if (!m || +m[1] < 2) return null;
+  return { anzahl: +m[1], text: `${m[1]} ${m[2]}`,
+           einzahl: PACK_EINZAHL[m[2].toLowerCase().replace(".", "")] || "Stück" };
+};
+const einzelName = (name) => {
+  const pk = packInfo(name);
+  return pk ? String(name).replace(PACK_RE, "") + ` – EINZELN (${pk.einzahl})` : name;
+};
+const einzelErlaubt = (p) => vorbereitung() && !p.freitext && !!packInfo(p.packName || p.name);
 const artAnzeige = (p) => {
   const a = (S.artikel || []).find(x => x.code === p.code);
-  return a ? artName(a) : (p.anzeige || p.name);
+  const name = a ? artName(a) : (p.anzeige || p.name);
+  return p.einzeln ? String(name).replace(/\s*\(\d+[^)]*\)/, "") : name;
 };
 const el = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
@@ -1760,7 +1782,10 @@ function materialView(ziel, block) {
       const img = bild(p.code, false);
       h += `<div class="pos">
         <div class="pos-info">${img?`<img src="${img}" alt="" class="zoombar" data-zoom="${esc(p.code)}" title="${t("bildVergroessern")}">`:""}
-          <div><span class="code">${esc(nrZeig(p.code))}</span><b>${esc(artAnzeige(p))}</b>${img?`<button class="link lupe" data-zoom="${esc(p.code)}">${t("bildVergroessern")}</button>`:""}</div></div>
+          <div><span class="code">${esc(nrZeig(p.code))}</span><b>${esc(artAnzeige(p))}</b>${img?`<button class="link lupe" data-zoom="${esc(p.code)}">${t("bildVergroessern")}</button>`:""}${
+            einzelErlaubt(p) ? (() => { const pk = packInfo(p.packName || p.name); return `<div class="reihe einzwahl">
+              <button class="chip${p.einzeln ? "" : " an"}" data-einz="${pref}" data-kat="${kat}" data-i="${i}" data-wert="0">${t("einzKarton")} (${S.lang === "de" ? esc(pk.text) : pk.anzahl})</button>
+              <button class="chip${p.einzeln ? " an" : ""}" data-einz="${pref}" data-kat="${kat}" data-i="${i}" data-wert="1">${t("einzEinzeln")} (${S.lang === "de" ? esc(pk.einzahl) : 1})</button></div>`; })() : ""}</div></div>
         <input type="number" min="1" value="${p.menge}" data-menge="${pref}" data-kat="${kat}" data-i="${i}">
         <button class="link rot" data-rm="${pref}" data-kat="${kat}" data-i="${i}">✕</button></div>`;
     });
@@ -4081,6 +4106,16 @@ function bindMaterial() {
     catch (e) { console.warn("Foto nicht lesbar:", e); }
     render();
   });
+  document.querySelectorAll("[data-einz]").forEach(b => b.onclick = () => {
+    const p = zielListe(b.dataset.einz).filter(x => x.kategorie === b.dataset.kat)[+b.dataset.i];
+    if (!p) return;
+    const einzeln = b.dataset.wert === "1";
+    if (!!p.einzeln === einzeln) return;
+    if (!p.packName) p.packName = p.name;
+    p.einzeln = einzeln;
+    p.name = einzeln ? einzelName(p.packName) : p.packName;
+    render();
+  });
   document.querySelectorAll("[data-rm]").forEach(b => b.onclick = () => {
     const liste = zielListe(b.dataset.rm);
     const gruppe = liste.filter(p => (b.dataset.kat==="frei" ? p.freitext : p.kategorie===b.dataset.kat));
@@ -4455,7 +4490,11 @@ async function mailVersand(best, doc, ziel, extra) {
 
   const kunden = (best.kunden || []).map(k => ({
     name: k.kundenname, objektnummer: k.objektnummer,
-    positionen: (k.positionen || []).map(p => ({ code: nrZeig(p.code), name: p.name, menge: p.menge })),
+    // Bei einem einzelnen Objekt liegen die Positionen an der Bestellung,
+    // nicht am Kunden; ohne das staende die Mail ohne Artikelliste da.
+    positionen: ((k.positionen || []).length ? k.positionen
+        : ((best.kunden || []).length === 1 ? (best.positionen || []) : []))
+      .map(p => ({ code: nrZeig(p.code), name: p.name, menge: p.menge })),
   }));
   const nutzlast = {
     nummer:         best.nummer,
