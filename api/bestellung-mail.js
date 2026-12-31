@@ -130,6 +130,9 @@ function lagerText(d) {
   if (d.lieferung) zeilen.push(`Lieferung: ${d.lieferung}`);
   if (datum(d.bestelldatum)) zeilen.push(`Bestellt am: ${datum(d.bestelldatum)}`);
   if (datum(d.bedarfsdatum)) zeilen.push(`Benötigt am: ${datum(d.bedarfsdatum)}`);
+  // Die Person hat das Material schon selbst geholt: das Lager muss nichts ruesten.
+  if (d.entnommen) zeilen.push("", "BEREITS ENTNOMMEN – nicht rüsten.",
+    `Begründung: ${String(d.entnommen_grund || "–").slice(0, 400)}`);
 
   const pos = (liste) => (liste || []).map(
     (p) => `  ${String(p.menge ?? "").padStart(4)} ×  ${p.code ? p.code + "  " : ""}${p.name || ""}`);

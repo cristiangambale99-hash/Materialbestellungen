@@ -577,11 +577,11 @@ const DB = {
   // Kennzeichen Hauptlager und allfaellige Fotos erhalten bleiben und damit
   // der UH-Code funktioniert.
   adminListe: async (code) => {
-    const z = await rpc("admin_zugang_v6", { code });
+    const z = await rpc("admin_zugang_v7", { code });
     const zz = Array.isArray(z) ? z[0] : z;
     return (zz && zz.bestellungen) || [];
   },
-  adminZugang: (code) => rpc("admin_zugang_v6", { code }),
+  adminZugang: (code) => rpc("admin_zugang_v7", { code }),
   hauptlagerSetzen: (code, nr, wert) =>
     rpc("objekt_hauptlager_setzen", { code, p_objektnummer: nr, p_wert: wert }),
   gruppenchatSetzen: (code, nr, wert) =>
@@ -691,6 +691,12 @@ const T = {
     wegObjektWas: "Material für einen Kunden", wegObjektWohin: "Lieferung direkt aufs Objekt",
     wegFahrzeugWas: "Material für dein Fahrzeug", wegFahrzeugWohin: "Abholung im Magazin, das Hauptlager rüstet",
     bedarfFrage: "Wann brauchst du das Material?",
+    entnFrage: "Hast du das Material bereits selbst aus dem Lager genommen?",
+    entnNein: "Nein, bitte vorbereiten", entnJa: "Ja, bereits entnommen",
+    entnGrund: "Warum hast du es bereits entnommen?",
+    entnGrundPh: "Zum Beispiel: Notfall beim Kunden, Material sofort gebraucht",
+    entnHinweis: "Der Lagerist sieht deine Begründung. Das Material wird sofort vom Lager abgezogen.",
+    hinweisEntnommen: "Deine Entnahme ist gemeldet. Der Lagerist sieht die Bestellung mit deiner Begründung.",
     bedarfHinweis: "Das Hauptlager braucht drei Tage Vorbereitungszeit.",
     bedarfFruehestens: "Frühester Termin:",
     unterschrift: "Unterschrift", unterschreiben: "Hier unterschreiben", loeschen: "Löschen",
@@ -757,6 +763,12 @@ const T = {
     wegObjektWas: "Material para un cliente", wegObjektWohin: "Entrega directa al objeto",
     wegFahrzeugWas: "Material para tu vehículo", wegFahrzeugWohin: "Recogida en el almacén, lo prepara el almacén central",
     bedarfFrage: "¿Para cuándo necesitas el material?",
+    entnFrage: "¿Ya has cogido tú mismo el material del almacén?",
+    entnNein: "No, por favor preparar", entnJa: "Sí, ya retirado",
+    entnGrund: "¿Por qué ya lo has retirado?",
+    entnGrundPh: "Por ejemplo: urgencia en el cliente, material necesario de inmediato",
+    entnHinweis: "El encargado del almacén ve tu motivo. El material se descuenta del almacén de inmediato.",
+    hinweisEntnommen: "Tu retirada está registrada. El encargado del almacén ve el pedido con tu motivo.",
     bedarfHinweis: "El almacén central necesita tres días de preparación.",
     bedarfFruehestens: "Fecha más próxima:",
     unterschrift: "Firma", unterschreiben: "Firma aquí", loeschen: "Borrar",
@@ -823,6 +835,12 @@ const T = {
     wegObjektWas: "Material para um cliente", wegObjektWohin: "Entrega directa no objeto",
     wegFahrzeugWas: "Material para o teu veículo", wegFahrzeugWohin: "Levantamento no armazém, preparado pelo armazém central",
     bedarfFrage: "Para quando precisas do material?",
+    entnFrage: "Já retiraste tu mesmo o material do armazém?",
+    entnNein: "Não, por favor preparar", entnJa: "Sim, já retirado",
+    entnGrund: "Porque já o retiraste?",
+    entnGrundPh: "Por exemplo: urgência no cliente, material necessário de imediato",
+    entnHinweis: "O responsável do armazém vê o teu motivo. O material é descontado do armazém de imediato.",
+    hinweisEntnommen: "A tua retirada está registada. O responsável do armazém vê a encomenda com o teu motivo.",
     bedarfHinweis: "O armazém central precisa de três dias de preparação.",
     bedarfFruehestens: "Data mais próxima:",
     unterschrift: "Assinatura", unterschreiben: "Assina aqui", loeschen: "Apagar",
@@ -889,6 +907,12 @@ const T = {
     wegObjektWas: "Materiale per un cliente", wegObjektWohin: "Consegna diretta all'oggetto",
     wegFahrzeugWas: "Materiale per il tuo veicolo", wegFahrzeugWohin: "Ritiro in magazzino, prepara il magazzino centrale",
     bedarfFrage: "Per quando ti serve il materiale?",
+    entnFrage: "Hai già preso tu il materiale dal magazzino?",
+    entnNein: "No, da preparare", entnJa: "Sì, già prelevato",
+    entnGrund: "Perché l'hai già prelevato?",
+    entnGrundPh: "Per esempio: urgenza dal cliente, materiale necessario subito",
+    entnHinweis: "Il magazziniere vede la tua motivazione. Il materiale viene scalato subito dal magazzino.",
+    hinweisEntnommen: "Il tuo prelievo è registrato. Il magazziniere vede l'ordine con la tua motivazione.",
     bedarfHinweis: "Il magazzino centrale ha bisogno di tre giorni di preparazione.",
     bedarfFruehestens: "Data più vicina:",
     unterschrift: "Firma", unterschreiben: "Firma qui", loeschen: "Cancella",
@@ -950,7 +974,7 @@ const S = {
   schritt: 0,
   pendingUser: null,
   artikel: [],
-  bedarf: "",
+  bedarf: "", entnommen: false, entnommenGrund: "",
   fahrzeuge: [],
   // Formular
   fahrzeug: "",
@@ -1159,7 +1183,11 @@ const freitextErlaubt = () => S.abteilung !== "PFS";
 const pfsLieferung = () => S.abteilung === "PFS" && !springerModus();
 const lieferAdresseText = () => [S.lieferStrasse.trim(),
   [S.lieferPlz.trim(), S.lieferOrt.trim()].filter(Boolean).join(" ")].filter(Boolean).join(", ");
-const lieferBereit = () => (!vorbereitung() || (!!S.bedarf && S.bedarf >= bedarfFrueh()))
+// Wer ueber das Hauptlager bestellt, nennt das Datum, auf das er das Material
+// braucht, oder meldet mit Begruendung, dass er es schon selbst entnommen hat.
+const entnommenModus = () => vorbereitung() && !!S.entnommen;
+const lieferBereit = () => (!vorbereitung()
+    || (S.entnommen ? S.entnommenGrund.trim().length >= 3 : (!!S.bedarf && S.bedarf >= bedarfFrueh())))
   && (!pfsLieferung() || S.lieferWahl !== "hause"
       || !!(S.lieferStrasse.trim() && S.lieferPlz.trim() && S.lieferOrt.trim()));
 const nutztFahrzeug = () => S.abteilung === "SPEZ" || springerModus();
@@ -1180,7 +1208,7 @@ function reset() {
   S.weg = beideWege() ? (S.weg || "objekt") : "objekt";
   S.positionen = []; S.signatur = null; S.gesendet = null; S.fehler = ""; S.mailFehler = false;
   S.lieferWahl = "abholung"; S.lieferStrasse = ""; S.lieferPlz = ""; S.lieferOrt = "";
-  S.bedarf = "";
+  S.bedarf = ""; S.entnommen = false; S.entnommenGrund = "";
 }
 
 // ---------------------------------------------------------------------------
@@ -1797,9 +1825,17 @@ function unterschriftView() {
       </div>`
       : `<div class="info"><p class="klein">${t("liefAbholungOrt")}</p></div>`}` : ""}
     ${vorbereitung() ? `
+    <label>${t("entnFrage")}</label>
+    <div class="reihe">
+      <button class="chip${S.entnommen ? "" : " an"}" data-entn="nein">${t("entnNein")}</button>
+      <button class="chip${S.entnommen ? " an" : ""}" data-entn="ja">${t("entnJa")}</button></div>
+    ${S.entnommen ? `
+    <label>${t("entnGrund")}</label>
+    <textarea id="entnGrund" rows="3" maxlength="400" placeholder="${t("entnGrundPh")}">${esc(S.entnommenGrund)}</textarea>
+    <p class="klein">${t("entnHinweis")}</p>` : `
     <label>${t("bedarfFrage")}</label>
     <input type="date" id="bedarf" value="${esc(S.bedarf || "")}" min="${bedarfFrueh()}">
-    <p class="klein">${t("bedarfHinweis")} ${t("bedarfFruehestens")} ${datumKurz(bedarfFrueh())}.</p>` : ""}
+    <p class="klein">${t("bedarfHinweis")} ${t("bedarfFruehestens")} ${datumKurz(bedarfFrueh())}.</p>`}` : ""}
     <label>${t("unterschrift")}</label>
     <div class="sigbox"><canvas id="sig" width="600" height="180"></canvas>
       ${!S.signatur?`<span class="sighint">${t("unterschreiben")}</span>`:""}</div>
@@ -1816,7 +1852,8 @@ function erfolgView() {
       S.lieferWahl === "hause" ? t("hinweisLieferung") : t("hinweisAbholung")}</p></div>` : ""}
     ${springerModus() ? `<div class="info"><p class="klein">${t("hinweisSpringer")}</p></div>` : ""}
     ${uhFreigabe() ? `<div class="info"><p class="klein">${
-      S.gesendet && S.gesendet.hauptlager ? t("hinweisHauptlager")
+      S.gesendet && S.gesendet.daten && S.gesendet.daten.entnommen ? t("hinweisEntnommen")
+      : S.gesendet && S.gesendet.hauptlager ? t("hinweisHauptlager")
       : S.gesendet && S.gesendet.pruefung && S.gesendet.pruefung.auffaellig ? t("hinweisPruefung")
       : t("hinweisKontrolle")}</p></div>` : ""}
     ${S.mailFehler ? `<p class="klein orange">${t("mailWarnung")}</p>` : ""}
@@ -3546,7 +3583,8 @@ function adminKarte(b) {
     <div class="zeile">
       <div><span class="code">${esc(b.nummer)}</span> <span class="tag">${esc(b.abteilung)}</span>
         <b>${esc(ziel)}</b>${b.hauptlager?`<span class="kenn info">Hauptlager</span>`:""}${
-          b.bedarfsdatum?`<span class="kenn ${bedarfNah(b.bedarfsdatum)?"warn":"info"}">bis ${datumTag(b.bedarfsdatum)}</span>`:""}
+          b.bedarfsdatum?`<span class="kenn ${bedarfNah(b.bedarfsdatum)?"warn":"info"}">bis ${datumTag(b.bedarfsdatum)}</span>`:""}${
+          b.entnommen?`<span class="kenn warn">Bereits entnommen</span>`:""}
         <p class="klein">${esc(b.mitarbeiter)} · ${b.positionen.length} ${t("artikel")}</p>
         ${bk}</div>
       <div class="reihe">
@@ -3649,6 +3687,16 @@ function adminAktion(b) {
           : "Material für das Springerteam rüsten und auf der Rampe bereitstellen. "
             + "Geht nicht an Webstar."}</p>
         ${fertig ? "" : knopf("springerbereit", "Bereitgestellt – Person informieren")}</div>`;
+    }
+    // Die Person hat das Material schon selbst geholt: nichts ruesten, nur zur
+    // Kenntnis nehmen. Vom Lager ist es bereits abgezogen.
+    if (b.entnommen) {
+      return `<div class="info" style="border-left:4px solid #e0a03a"><span class="klein fett">Bereits entnommen von ${esc(b.mitarbeiter)}</span>
+        <p class="bedarf" style="white-space:pre-wrap">Begründung: ${esc(b.entnommen_grund || "—")}</p>
+        <p class="klein">${fertig
+          ? "Zur Kenntnis genommen und abgeschlossen."
+          : "Nicht rüsten: Das Material wurde schon aus dem Lager genommen und ist im Inventar abgezogen. Geht nicht an Webstar."}</p>
+        ${fertig ? "" : knopf("entnommenok", "Gesehen – abschliessen")}</div>`;
     }
     return `<div class="info"><span class="klein fett">Lieferung durch das Hauptlager</span>
       ${b.bedarfsdatum ? `<p class="bedarf">Benötigt am ${datumLang(b.bedarfsdatum)}</p>` : ""}
@@ -4059,6 +4107,16 @@ function bindLieferung() {
         if (b) b.disabled = !(S.signatur && !S.laden && lieferBereit());
       };
     });
+  document.querySelectorAll("[data-entn]").forEach(k => k.onclick = () => {
+    const ja = k.dataset.entn === "ja"; if (ja === S.entnommen) return;
+    S.entnommen = ja; render();
+    if (ja && el("entnGrund")) el("entnGrund").focus();
+  });
+  if (el("entnGrund")) el("entnGrund").oninput = (e) => {
+    S.entnommenGrund = e.target.value;
+    const b = el("senden");
+    if (b) b.disabled = !(S.signatur && !S.laden && lieferBereit());
+  };
   const bd = el("bedarf");
   if (bd) bd.onchange = () => {
     S.bedarf = bd.value;
@@ -4114,7 +4172,9 @@ async function senden() {
     lieferart: lieferart(),
     fahrzeug_nr: nutztFahrzeug() ? S.fahrzeug : null,
     signatur: S.signatur,
-    bedarfsdatum: vorbereitung() ? S.bedarf : null,
+    bedarfsdatum: vorbereitung() && !S.entnommen ? S.bedarf : null,
+    entnommen: entnommenModus(),
+    entnommen_grund: entnommenModus() ? S.entnommenGrund.trim() : null,
     lieferadresse: null,
   };
   if (pfsLieferung()) {
@@ -4287,6 +4347,20 @@ function pdfBauen(best) {
     y += liefHoehe + 8;
   }
 
+  // Bereits entnommen: gross und farbig, damit es der Lagerist nicht uebersieht.
+  if (best.daten.entnommen) {
+    const grund = doc.setFont("helvetica","normal").setFontSize(10)
+      .splitTextToSize("Begründung: " + (best.daten.entnommen_grund || "—"), W - 40);
+    const h = 13 + grund.length * 4.8;
+    doc.setFillColor(253,243,224).roundedRect(14, y, W-28, h, 1.5,1.5,"F");
+    doc.setFillColor(224,160,58).rect(14, y, 1.6, h, "F");
+    doc.setFont("helvetica","bold").setFontSize(11).setTextColor(150,90,10);
+    doc.text("BEREITS ENTNOMMEN · nicht rüsten", 19, y+6.5);
+    doc.setFont("helvetica","normal").setFontSize(10).setTextColor(...I);
+    doc.text(grund, 19, y+12.5);
+    y += h + 7;
+  }
+
   const zeilen = [];
   if (best.kunden.length > 1) {
     best.kunden.forEach(k => {
@@ -4394,6 +4468,8 @@ async function mailVersand(best, doc, ziel, extra) {
                      best.daten?.lieferadresse].filter(Boolean).join(" · ") || null,
     bestelldatum:   new Date().toISOString().slice(0,10),
     bedarfsdatum:   best.daten?.bedarfsdatum || null,
+    entnommen:      !!best.daten?.entnommen,
+    entnommen_grund: best.daten?.entnommen ? (best.daten.entnommen_grund || "") : null,
     ziel:           ziel || "lager",
     lieferadresse:  best.daten?.lieferadresse || null,
     kunden:         kunden.length ? kunden : null,
@@ -4660,6 +4736,16 @@ function bindAdmin() {
     } catch (e) { S.fehler = e.message; }
     S.adminLaden = null; render();
   });
+  document.querySelectorAll("[data-entnommenok]").forEach(b => b.onclick = async () => {
+    const id = +b.dataset.entnommenok;
+    S.adminLaden = id; S.fehler = ""; render();
+    try {
+      // Das Material ist schon weg und abgezogen; der Lagerist schliesst nur ab.
+      await DB.statusSetzen(S.adminCode, id, "erledigt");
+      S.adminDaten = await DB.adminListe(S.adminCode);
+    } catch (e) { S.fehler = e.message; }
+    S.adminLaden = null; render();
+  });
   document.querySelectorAll("[data-springerbereit]").forEach(b => b.onclick = async () => {
     const id = +b.dataset.springerbereit;
     S.adminLaden = id; S.fehler = ""; render();
@@ -4829,7 +4915,8 @@ function adminErsatz(b) {
     nummer: b.nummer,
     abteilung: b.abteilung,
     daten: { fahrzeug_nr: b.fahrzeug ? b.fahrzeug.split(" ")[0] : null, signatur: b.signatur,
-             lieferart: b.lieferart, lieferadresse: b.lieferadresse },
+             lieferart: b.lieferart, lieferadresse: b.lieferadresse,
+             entnommen: !!b.entnommen, entnommen_grund: b.entnommen_grund || "" },
     kunden, positionen: b.positionen,
   };
 }
