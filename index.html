@@ -4052,14 +4052,20 @@ function bindMaterial() {
         (!q || artName(a).toLowerCase().includes(q) || a.code.toLowerCase().includes(q)));
       box.innerHTML = treffer.length ? treffer.map(a => {
         const img = bild(a.code, false);
-        return `<button class="vorschlag" data-code="${esc(a.code)}">
+        const zeile = (einzeln) => `<button class="vorschlag" data-code="${esc(a.code)}"${einzeln ? ' data-einzeln="1"' : ""}>
           ${img?`<img src="${img}" alt="">`:`<span class="platzhalter"></span>`}
-          <span class="code">${esc(nrZeig(a.code))}</span><span>${esc(artName(a))}</span></button>`;
+          <span class="code">${esc(nrZeig(a.code))}</span><span>${esc(einzeln
+            ? artName(a).replace(/\s*\(\d+[^)]*\)/, "") : artName(a))}${einzeln
+            ? ` <span class="kenn info">${t("einzEinzeln")} · 1 ${esc(S.lang === "de" ? packInfo(a.name_de).einzahl : "")}</span>` : ""}</span></button>`;
+        // Ueber das Hauptlager gibt es jeden Packungsartikel auch einzeln.
+        return zeile(false) + (vorbereitung() && packInfo(a.name_de) ? zeile(true) : "");
       }).join("") : `<p class="hinweis klein">${t(freitextErlaubt() ? "artikelKeine" : "artikelKeineKurz")}</p>`;
       box.querySelectorAll("[data-code]").forEach(b => b.onclick = () => {
         const a = sortimentOffen().find(x=>x.code===b.dataset.code);
         if (!a) return;
-        zielListe(inp.dataset.add).push({ code:a.code, name:a.name_de, anzeige:artName(a),
+        const einzeln = b.dataset.einzeln === "1";
+        zielListe(inp.dataset.add).push({ code:a.code, name: einzeln ? einzelName(a.name_de) : a.name_de,
+          packName:a.name_de, einzeln, anzeige:artName(a),
           kategorie:a.kategorie, menge:1, freitext:false });
         render();
       });
